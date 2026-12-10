@@ -1,0 +1,59 @@
+---
+/**
+ * 苹果风细线图标（SF Symbols 观感）：24px 网格、1.6 描边、端点收圆。
+ *
+ * 只用来做区块标题的“前缀小图标”，所以统一用 currentColor 描边，
+ * 颜色由外层样式决定（不要在组件里写死颜色）。
+ *
+ * 新增图标：往 ICONS 里加一条路径即可，无需改模板。
+ */
+type IconName =
+  | 'message'
+  | 'doc'
+  | 'grid'
+  | 'list'
+  | 'book'
+  | 'gamepad'
+  | 'music';
+
+interface Props {
+  name: IconName;
+  /** 视觉尺寸（px），描边粗细固定 1.6，缩放时不失真 */
+  size?: number;
+  class?: string;
+}
+
+const { name, size = 17, class: className = '' } = Astro.props;
+
+const ICONS: Record<IconName, string> = {
+  /** 对话气泡 —— 说说 */
+  message: '<path d="M20.4 11.7c0 4.4-3.7 8-8.4 8-1.4 0-2.7-.3-3.8-.9L4.2 20.3l1.4-3.2a7.5 7.5 0 0 1-2-5.1c0-4.4 3.7-8 8.4-8s8.4 3.6 8.4 8z"/>',
+  /** 文档 —— 文章 */
+  doc: '<path d="M13.2 3H7.6A2.6 2.6 0 0 0 5 5.6v12.8A2.6 2.6 0 0 0 7.6 21h8.8A2.6 2.6 0 0 0 19 18.4V7.8z"/><path d="M13 3.2v4.4A1.2 1.2 0 0 0 14.2 8.8h4.6"/><path d="M8.8 12.8h6.4M8.8 16.2h4.4"/>',
+  /** 四宫格 —— 热力图 */
+  grid: '<rect x="3.4" y="3.4" width="7.2" height="7.2" rx="1.8"/><rect x="13.4" y="3.4" width="7.2" height="7.2" rx="1.8"/><rect x="3.4" y="13.4" width="7.2" height="7.2" rx="1.8"/><rect x="13.4" y="13.4" width="7.2" height="7.2" rx="1.8"/>',
+  /** 清单 —— 下班后清单 */
+  list: '<path d="M9.4 6.4h10.2M9.4 12h10.2M9.4 17.6h10.2"/><circle cx="4.9" cy="6.4" r="1.1"/><circle cx="4.9" cy="12" r="1.1"/><circle cx="4.9" cy="17.6" r="1.1"/>',
+  /** 摊开的书 —— 在读 */
+  book: '<path d="M11.8 7.4a3.8 3.8 0 0 0-3.8-3.6H3v13.8h5a3.8 3.8 0 0 1 3.8 3.6z"/><path d="M12.2 7.4a3.8 3.8 0 0 1 3.8-3.6H21v13.8h-5a3.8 3.8 0 0 0-3.8 3.6z"/>',
+  /** 手柄 —— 在玩 */
+  gamepad: '<rect x="2.6" y="7.2" width="18.8" height="10.6" rx="5"/><path d="M6.6 10.6v3.8M4.7 12.5h3.8"/><circle cx="15.7" cy="10.9" r=".95" fill="currentColor" stroke="none"/><circle cx="18.2" cy="14" r=".95" fill="currentColor" stroke="none"/>',
+  /** 音符 —— 在听 */
+  music: '<path d="M9.6 17.6V5.4l9.8-1.4v11.8"/><circle cx="7" cy="17.6" r="2.5"/><circle cx="16.8" cy="15.8" r="2.5"/>',
+};
+---
+
+<svg
+  class={className}
+  width={size}
+  height={size}
+  viewBox="0 0 24 24"
+  fill="none"
+  stroke="currentColor"
+  stroke-width="1.6"
+  stroke-linecap="round"
+  stroke-linejoin="round"
+  aria-hidden="true"
+  focusable="false"
+  set:html={ICONS[name]}
+/>

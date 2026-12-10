@@ -1,18 +1,31 @@
 ---
+/**
+ * 首页：名片 → 说说（含热力图）→ 文章 → 下班后清单。
+ *
+ * 单列自上而下，不放「关于我」——想看自介绍去 /about/。
+ * 版心收窄到 52rem：名片仍然是整幅宽，正文区窄一点更好读。
+ */
 import BaseLayout from '../layouts/BaseLayout.astro';
 import HomeHero from '../components/HomeHero.astro';
-import HomeSidebar from '../components/HomeSidebar.astro';
+import HomeNotes from '../components/HomeNotes.astro';
+import AfterWork from '../components/AfterWork.astro';
 import PostCard from '../components/PostCard.astro';
+import Icon from '../components/Icon.astro';
 import { SITE, daysSince, assignCovers } from '../config';
 import { getSortedPosts } from '../utils/posts';
 import { getSortedNotes } from '../utils/notes';
 
 const posts = await getSortedPosts();
 const notes = await getSortedNotes();
+
 /** 首页只放最新的几条，完整列表在 /posts/，所以这里不再分页 */
 const list = posts.slice(0, SITE.pageSize);
 /** 整页统一分配封面渐变，避免相邻两张撞色 */
 const covers = assignCovers(list.map((p) => p.data.title));
+
+/** 首页露出几条说说；热力图用全部数据统计 */
+const HOME_NOTE_COUNT = 3;
+const homeNotes = notes.slice(0, HOME_NOTE_COUNT);
 
 /**
  * 名片下方的统计带。
@@ -31,10 +44,15 @@ const stats = [
 <BaseLayout description={SITE.description}>
   <HomeHero stats={stats} />
 
-  <div class="home-layout">
-    <div class="home-main">
-      <div class="section-head" id="posts">
-        <h2 class="section-head__title">最新文章</h2>
+  <div class="home-stack">
+    <HomeNotes notes={homeNotes} all={notes} total={notes.length} />
+
+    <section class="home-block" id="posts" aria-labelledby="home-posts-title">
+      <div class="section-head">
+        <h2 class="section-head__title" id="home-posts-title">
+          <Icon name="doc" class="section-head__icon" />
+          最新文章
+        </h2>
         <a class="section-head__more" href="/posts/">全部 {posts.length} 篇</a>
       </div>
 
@@ -61,8 +79,26 @@ const stats = [
           </p>
         )
       }
-    </div>
+    </section>
 
-    <HomeSidebar />
+    <AfterWork />
   </div>
 </BaseLayout>
+
+<style>
+  .home-stack {
+    display: grid;
+    gap: 2.6rem;
+    max-width: 52rem;
+    margin-inline: auto;
+  }
+  .home-block {
+    scroll-margin-top: 5.5rem;
+  }
+  /* 区块标题前缀图标：细线、比标题略小，颜色比正文轻一档 */
+  :global(.section-head__icon) {
+    color: var(--accent);
+    flex: none;
+    opacity: 0.9;
+  }
+</style>

@@ -133,6 +133,53 @@ export const SITE = {
 } as const;
 
 /**
+ * 首页「下班后清单」——三张卡：在读 / 在玩 / 在听。
+ *
+ * 纯静态内容，改这里就能更新首页，不用碰模板。
+ * 只改数据、不加结构：想停用某一栏，把对应数组留空即可（空的整卡不渲染）。
+ *
+ * - reading.books：progress 写 0–100，等于 100 时显示「已读完」
+ * - playing.games：note 是一句备注，可留空
+ * - listening.artists：歌手 / 乐队名，纯文字标签
+ */
+export interface AfterWorkBook {
+  title: string;
+  author?: string;
+  /** 阅读进度 0–100，100 表示读完 */
+  progress: number;
+}
+
+export interface AfterWorkGame {
+  name: string;
+  note?: string;
+}
+
+export const AFTERWORK: {
+  reading: { books: AfterWorkBook[] };
+  playing: { games: AfterWorkGame[] };
+  listening: { desc?: string; artists: string[] };
+} = {
+  reading: {
+    books: [
+      { title: '《挪威的森林》', author: '村上春树', progress: 62 },
+      { title: '《窄门》', author: '纪德', progress: 48 },
+      { title: '《长安的荔枝》', author: '马伯庸', progress: 100 },
+    ],
+  },
+  playing: {
+    games: [
+      { name: '《黑神话：悟空》', note: '二周目慢慢推，不赶进度' },
+      { name: '海克斯大乱斗', note: '下班开黑，随缘上分' },
+      { name: '原神', note: '每日委托打卡型选手' },
+    ],
+  },
+  listening: {
+    desc: '网易云 · 华语歌单，睡前循环。',
+    artists: ['陈奕迅', '陶喆', '梁博'],
+  },
+};
+
+/**
  * 个性化组件开关。
  * 不想用某个效果就把它设为 false——对应的脚本会直接跳过，
  * 页面上的相关 DOM 也不会渲染。所有效果都不依赖后端。

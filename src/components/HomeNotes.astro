@@ -1,0 +1,202 @@
+---
+/**
+ * 首页「说说」区块：最新几条说说 + 热力图。
+ *
+ * 为什么不用 NoteCard：首页是「一览」，卡片要轻——不带头像和作者署名
+ * （全站只有站长一个人，重复出现只会显重），只留分类、时间、正文和配图缩略。
+ * 完整形态（点赞、九宫格、置顶）在 /notes/ 里。
+ */
+import { render } from 'astro:content';
+import Icon from './Icon.astro';
+import NoteHeatmap from './NoteHeatmap.astro';
+import { categoryColor } from '../config';
+import type { Note } from '../utils/notes';
+
+interface Props {
+  /** 首页要展示的几条（已按时间倒序） */
+  notes: Note[];
+  /** 全部说说，供热力图统计 */
+  all: Note[];
+  total: number;
+}
+
+const { notes, all, total } = Astro.props;
+
+const items = await Promise.all(
+  notes.map(async (note) => ({ note, Content: (await render(note)).Content })),
+);
+
+const pad2 = (n: number) => String(n).padStart(2, '0');
+const fmt = (d: Date) =>
+  `${d.getMonth() + 1} 月 ${d.getDate()} 日 ${pad2(d.getHours())}:${pad2(d.getMinutes())}`;
+---
+
+<section class="home-block" id="notes" aria-labelledby="home-notes-title">
+  <div class="section-head">
+    <h2 class="section-head__title" id="home-notes-title">
+      <Icon name="message" class="section-head__icon" />
+      最新说说
+    </h2>
+    <a class="section-head__more" href="/notes/">全部 {total} 条</a>
+  </div>
+
+  <p class="home-block__hint">随手记下的片段——比文章轻，比朋友圈久。</p>
+
+  {
+    items.length > 0 ? (
+      <ol class="home-notes">
+        {items.map(({ note, Content }) => (
+          <li class="home-note reveal">
+            <div class="home-note__top">
+              <span
+                class="note__cat"
+                style={`--cat:${categoryColor(note.data.category)}`}
+              >
+                {note.data.category}
+              </span>
+              {note.data.pinned && <span class="home-note__pin">置顶</span>}
+              <time class="home-note__time" datetime={note.data.pubDate.toISOString()}>
+                {fmt(note.data.pubDate)}
+              </time>
+            </div>
+
+            <div class="home-note__body">
+              <Content />
+            </div>
+
+            <div class="home-note__foot">
+              {note.data.location && (
+                <span class="home-note__meta">
+                  <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                    <path d="M20 10.2c0 5.6-8 11.4-8 11.4S4 15.8 4 10.2a8 8 0 0 1 16 0z" />
+                    <circle cx="12" cy="10.2" r="2.8" />
+                  </svg>
+                  {note.data.location}
+                </span>
+              )}
+              {note.data.mood && (
+                <span class="home-note__meta" aria-hidden="true">{note.data.mood}</span>
+              )}
+              {note.data.images.length > 0 && (
+                <span class="home-note__thumbs">
+                  {note.data.images.slice(0, 3).map((src) => (
+                    <img src={src} alt="" loading="lazy" decoding="async" />
+                  ))}
+                  {note.data.images.length > 3 && (
+                    <span class="home-note__more-img">+{note.data.images.length - 3}</span>
+                  )}
+                </span>
+              )}
+            </div>
+          </li>
+        ))}
+      </ol>
+    ) : (
+      <p class="empty">还没有说说。</p>
+    )
+  }
+
+  <NoteHeatmap notes={all} />
+</section>
+
+<style>
+  .home-block__hint {
+    margin: -0.3rem 0 0.85rem;
+    font-size: 0.8125rem;
+    color: var(--text-faint);
+  }
+  .home-notes {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+    display: grid;
+    gap: 0.6rem;
+  }
+  .home-note {
+    list-style: none;
+    padding: 0.95rem 1.05rem 0.85rem;
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    background: var(--bg-elev);
+    transition: border-color 0.18s ease, transform 0.18s ease;
+  }
+  .home-note:hover {
+    border-color: var(--border-strong);
+    transform: translateY(-1px);
+  }
+  .home-note__top {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.5rem;
+    margin-bottom: 0.45rem;
+  }
+  .home-note__pin {
+    font-size: 0.6875rem;
+    color: var(--accent);
+    border: 1px solid var(--accent-soft);
+    background: var(--accent-soft);
+    border-radius: 999px;
+    padding: 0.05rem 0.4rem;
+  }
+  .home-note__time {
+    margin-left: auto;
+    font-size: 0.75rem;
+    color: var(--text-faint);
+    font-variant-numeric: tabular-nums;
+  }
+  .home-note__body {
+    font-size: 0.9375rem;
+    line-height: 1.72;
+    color: var(--text);
+    overflow: hidden;
+  }
+  /* 正文由 markdown 渲染，作用域选择器进不去，用 :global 定位 */
+  .home-note__body :global(p) {
+    margin: 0 0 0.35rem;
+  }
+  .home-note__body :global(p:last-child) {
+    margin-bottom: 0;
+  }
+  .home-note__body :global(blockquote) {
+    margin: 0.35rem 0 0.4rem;
+    padding-left: 0.7rem;
+    border-left: 2px solid var(--border-strong);
+    color: var(--text-soft);
+    font-size: 0.875rem;
+  }
+  .home-note__body :global(a) {
+    color: var(--accent);
+  }
+  .home-note__foot {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.75rem;
+    margin-top: 0.55rem;
+  }
+  .home-note__meta {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.25rem;
+    font-size: 0.75rem;
+    color: var(--text-faint);
+  }
+  .home-note__thumbs {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.3rem;
+    margin-left: auto;
+  }
+  .home-note__thumbs img {
+    width: 2.25rem;
+    height: 2.25rem;
+    object-fit: cover;
+    border-radius: var(--radius-sm);
+    border: 1px solid var(--border);
+  }
+  .home-note__more-img {
+    font-size: 0.75rem;
+    color: var(--text-faint);
+  }
+</style>

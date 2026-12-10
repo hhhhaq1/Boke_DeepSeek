@@ -1,0 +1,220 @@
+---
+/**
+ * 首页「下班后清单」：在读 / 在玩 / 在听三张卡。
+ *
+ * 数据在 src/config.ts 的 AFTERWORK 里，改内容不用碰这个文件。
+ * 数组为空的那一卡不渲染，所以可以只留自己想展示的两栏。
+ */
+import Icon from './Icon.astro';
+import { AFTERWORK } from '../config';
+
+const { reading, playing, listening } = AFTERWORK;
+const books = reading.books;
+const games = playing.games;
+const artists = listening.artists;
+const hasAny = books.length > 0 || games.length > 0 || artists.length > 0 || !!listening.desc;
+---
+
+{
+  hasAny && (
+    <section class="home-block" id="after-work" aria-labelledby="after-work-title">
+      <div class="section-head">
+        <h2 class="section-head__title" id="after-work-title">
+          <Icon name="list" class="section-head__icon" />
+          下班后清单
+        </h2>
+      </div>
+
+      <div class="after-grid">
+        {books.length > 0 && (
+          <section class="after-card reveal">
+            <h3 class="after-card__title">
+              <Icon name="book" size={16} />
+              在读
+            </h3>
+            {books.map((book) => (
+              <div class="after-row">
+                <div class="after-row__line">
+                  <span class="after-row__name">
+                    {book.title}
+                    {book.author && <span class="after-row__author"> · {book.author}</span>}
+                  </span>
+                  {book.progress >= 100 ? (
+                    <span class="after-row__done">已读完</span>
+                  ) : (
+                    <span class="after-row__pct">{Math.max(0, Math.min(100, book.progress))}%</span>
+                  )}
+                </div>
+                <div class="after-bar">
+                  <i style={`width:${Math.max(0, Math.min(100, book.progress))}%`} />
+                </div>
+              </div>
+            ))}
+          </section>
+        )}
+
+        {games.length > 0 && (
+          <section class="after-card reveal">
+            <h3 class="after-card__title">
+              <Icon name="gamepad" size={16} />
+              在玩
+            </h3>
+            <ul class="after-list">
+              {games.map((game) => (
+                <li>
+                  {game.name}
+                  {game.note && <span class="after-list__sub">{game.note}</span>}
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
+
+        {(artists.length > 0 || listening.desc) && (
+          <section class="after-card reveal">
+            <h3 class="after-card__title">
+              <Icon name="music" size={16} />
+              在听
+            </h3>
+            {listening.desc && <p class="after-card__desc">{listening.desc}</p>}
+            {artists.length > 0 && (
+              <div class="after-chips">
+                {artists.map((artist) => <span>{artist}</span>)}
+              </div>
+            )}
+          </section>
+        )}
+      </div>
+    </section>
+  )
+}
+
+<style>
+  .after-grid {
+    display: grid;
+    gap: 0.7rem;
+    align-items: start;
+  }
+  @media (min-width: 44rem) {
+    .after-grid {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+  }
+  .after-card {
+    border: 1px solid var(--border);
+    border-radius: var(--radius);
+    background: var(--bg-elev);
+    padding: 1rem 1.05rem 0.95rem;
+    min-width: 0;
+  }
+  .after-card__title {
+    display: flex;
+    align-items: center;
+    gap: 0.4rem;
+    margin: 0 0 0.85rem;
+    font-size: 0.875rem;
+    font-weight: 600;
+    letter-spacing: -0.01em;
+    color: var(--accent);
+  }
+  .after-card__title :global(svg) {
+    color: var(--text-soft);
+    flex: none;
+  }
+  .after-card__desc {
+    margin: 0 0 0.7rem;
+    font-size: 0.8125rem;
+    color: var(--text-soft);
+    line-height: 1.6;
+  }
+
+  /* 在读：书名 + 进度条 */
+  .after-row {
+    margin-bottom: 0.75rem;
+  }
+  .after-row:last-child {
+    margin-bottom: 0.1rem;
+  }
+  .after-row__line {
+    display: flex;
+    align-items: baseline;
+    justify-content: space-between;
+    gap: 0.5rem;
+    font-size: 0.875rem;
+    line-height: 1.5;
+  }
+  .after-row__name {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .after-row__author {
+    color: var(--text-faint);
+    font-size: 0.8125rem;
+  }
+  .after-row__pct,
+  .after-row__done {
+    flex: none;
+    font-size: 0.75rem;
+    font-variant-numeric: tabular-nums;
+  }
+  .after-row__pct {
+    color: var(--text-faint);
+  }
+  .after-row__done {
+    color: var(--accent);
+    font-weight: 600;
+  }
+  .after-bar {
+    height: 4px;
+    margin-top: 0.35rem;
+    border-radius: 999px;
+    background: var(--bg-soft);
+    overflow: hidden;
+  }
+  .after-bar i {
+    display: block;
+    height: 100%;
+    border-radius: 999px;
+    background: linear-gradient(90deg, var(--accent), var(--text-faint));
+  }
+
+  /* 在玩 */
+  .after-list {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+  }
+  .after-list li {
+    padding: 0.42rem 0;
+    font-size: 0.875rem;
+    line-height: 1.5;
+    border-bottom: 1px dashed var(--border);
+  }
+  .after-list li:last-child {
+    border-bottom: none;
+    padding-bottom: 0.1rem;
+  }
+  .after-list__sub {
+    display: block;
+    margin-top: 0.1rem;
+    font-size: 0.75rem;
+    color: var(--text-faint);
+  }
+
+  /* 在听 */
+  .after-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 0.4rem;
+  }
+  .after-chips span {
+    font-size: 0.8125rem;
+    padding: 0.2rem 0.6rem;
+    border-radius: 999px;
+    background: var(--bg-soft);
+    border: 1px solid var(--border);
+    color: var(--text-soft);
+  }
+</style>
