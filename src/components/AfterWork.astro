@@ -25,9 +25,11 @@ const hasAny = books.length > 0 || games.length > 0 || artists.length > 0 || !!l
         </h2>
       </div>
 
+      <p class="after-hint">打卡之外，还有这些在占着我的时间。</p>
+
       <div class="after-grid">
         {books.length > 0 && (
-          <section class="after-card reveal">
+          <section class="after-card after-card--read reveal">
             <h3 class="after-card__title">
               <Icon name="book" size={16} />
               在读
@@ -54,7 +56,7 @@ const hasAny = books.length > 0 || games.length > 0 || artists.length > 0 || !!l
         )}
 
         {games.length > 0 && (
-          <section class="after-card reveal">
+          <section class="after-card after-card--play reveal">
             <h3 class="after-card__title">
               <Icon name="gamepad" size={16} />
               在玩
@@ -71,7 +73,7 @@ const hasAny = books.length > 0 || games.length > 0 || artists.length > 0 || !!l
         )}
 
         {(artists.length > 0 || listening.desc) && (
-          <section class="after-card reveal">
+          <section class="after-card after-card--listen reveal">
             <h3 class="after-card__title">
               <Icon name="music" size={16} />
               在听
@@ -90,22 +92,39 @@ const hasAny = books.length > 0 || games.length > 0 || artists.length > 0 || !!l
 }
 
 <style>
+  .after-hint {
+    margin: -0.35rem 0 1.1rem;
+    font-size: 0.8125rem;
+    color: var(--text-faint);
+  }
   .after-grid {
     display: grid;
     gap: 0.7rem;
-    align-items: start;
+    align-items: stretch;
   }
   @media (min-width: 44rem) {
     .after-grid {
       grid-template-columns: repeat(3, minmax(0, 1fr));
     }
   }
+  /* 三张卡各用一种「材质」，免得三个格子长得一模一样：
+     在读=实心纸卡、在玩=虚线（没写完的清单）、在听=淡色背景（声音的房间） */
   .after-card {
-    border: 1px solid var(--border);
     border-radius: var(--radius);
-    background: var(--bg-elev);
     padding: 1rem 1.05rem 0.95rem;
     min-width: 0;
+  }
+  .after-card--read {
+    border: 1px solid var(--border);
+    background: var(--bg-elev);
+  }
+  .after-card--play {
+    border: 1px dashed var(--border-strong);
+    background: transparent;
+  }
+  .after-card--listen {
+    border: 1px solid transparent;
+    background: var(--bg-soft);
   }
   .after-card__title {
     display: flex;

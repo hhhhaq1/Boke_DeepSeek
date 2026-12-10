@@ -1,11 +1,15 @@
 ---
 /**
- * 说说热力图（GitHub 贡献图样式）。
+ * 说说热力图（打卡图样式）。
  *
  * 全部在构建时算好，输出的是纯静态的 <span> 格子，浏览器端 0 JS：
  *   - 列 = 一周（周一到周日），行 = 星期
- *   - 颜色深浅 = 当天发了几条说说
+ *   - **二值显示**：当天发过说说就点亮，没发就几乎看不见
  *   - 日期范围从最早一条说说所在周开始，到构建当天结束
+ *
+ * 为什么不做「少→多」四级色阶：这个站一天最多发一两条，
+ * 分四级既分不出来、也让读者以为颜色深浅是某种排行。
+ * 打卡图只回答一个问题——「今天写了没有」。
  *
  * 格子上的 title 是原生 tooltip，悬停即见「某天 · N 条说说」。
  */
@@ -31,19 +35,9 @@ for (const note of notes) {
   counts.set(k, (counts.get(k) ?? 0) + 1);
 }
 
-/** 1 条就点亮；2、3–4、5+ 逐级加深 */
-function levelOf(count: number): number {
-  if (count <= 0) return 0;
-  if (count === 1) return 1;
-  if (count === 2) return 2;
-  if (count <= 4) return 3;
-  return 4;
-}
-
 interface Cell {
   iso: string;
   count: number;
-  level: number;
   title: string;
   hidden?: boolean;
 }
@@ -76,7 +70,6 @@ if (notes.length > 0) {
     cells.push({
       iso,
       count,
-      level: levelOf(count),
       title: `${iso} · ${count > 0 ? `${count} 条说说` : '没有说说'}`,
     });
     cursor.setDate(cursor.getDate() + 1);
@@ -84,7 +77,7 @@ if (notes.length > 0) {
 
   // 补到 7 的整数倍，最后一列不留缺口
   while (cells.length % 7 !== 0) {
-    cells.push({ iso: '', count: 0, level: 0, title: '', hidden: true });
+    cells.push({ iso: '', count: 0, title: '', hidden: true });
   }
 }
 
@@ -150,7 +143,7 @@ const rangeLabel = oldest
       <div
         class="heat__body"
         role="img"
-        aria-label={`${rangeLabel}的说说发布热力图，共 ${notes.length} 条说说`}
+        aria-label={`${rangeLabel}的说说发布热力图，共 ${notes.length} 条说说，${activeDays} 天有发布`}
       >
         <div class="heat__scroll">
           <div class="heat__inner" style={`width:${gridWidth}px`}>
@@ -165,7 +158,7 @@ const rangeLabel = oldest
                   <span class="heat__cell heat__cell--ghost" />
                 ) : (
                   <span
-                    class:list={['heat__cell', cell.level > 0 && `heat__cell--l${cell.level}`]}
+                    class:list={['heat__cell', cell.count > 0 && 'heat__cell--on']}
                     title={cell.title}
                     data-date={cell.iso}
                     data-count={cell.count}
@@ -177,13 +170,11 @@ const rangeLabel = oldest
         </div>
 
         <div class="heat__legend" aria-hidden="true">
-          <span>少</span>
+          <span class="heat__cell heat__cell--on" />
+          <span>有发说说</span>
+          <span class="heat__legend-gap" />
           <span class="heat__cell" />
-          <span class="heat__cell heat__cell--l1" />
-          <span class="heat__cell heat__cell--l2" />
-          <span class="heat__cell heat__cell--l3" />
-          <span class="heat__cell heat__cell--l4" />
-          <span>多</span>
+          <span>没发</span>
         </div>
       </div>
     ) : (
@@ -251,31 +242,29 @@ const rangeLabel = oldest
     grid-auto-columns: 12px;
     gap: 3px;
   }
+  /* 二值：没发的日子只是一个很小的淡点，发过的才是一颗实心点。
+     小点用 ::after 画，这样「有发/没发」只差在大小和颜色上，不需要多级色阶。 */
   .heat__cell {
     display: block;
     width: 12px;
     height: 12px;
-    border-radius: 3px;
-    background: var(--bg-soft);
-    box-shadow: inset 0 0 0 1px var(--border);
+    border-radius: 50%;
   }
-  .heat__cell--l1 {
-    background: color-mix(in srgb, var(--accent) 24%, var(--bg-elev));
+  .heat__cell::after {
+    content: '';
+    display: block;
+    width: 3px;
+    height: 3px;
+    margin: 4.5px auto;
+    border-radius: 50%;
+    background: color-mix(in srgb, var(--text-faint) 42%, transparent);
   }
-  .heat__cell--l2 {
-    background: color-mix(in srgb, var(--accent) 45%, var(--bg-elev));
-  }
-  .heat__cell--l3 {
-    background: color-mix(in srgb, var(--accent) 68%, var(--bg-elev));
-  }
-  .heat__cell--l4 {
+  .heat__cell--on {
     background: var(--accent);
+    box-shadow: 0 0 0 2px color-mix(in srgb, var(--accent) 18%, transparent);
   }
-  .heat__cell--l1,
-  .heat__cell--l2,
-  .heat__cell--l3,
-  .heat__cell--l4 {
-    box-shadow: none;
+  .heat__cell--on::after {
+    display: none;
   }
   .heat__cell--ghost {
     visibility: hidden;
@@ -283,10 +272,20 @@ const rangeLabel = oldest
   .heat__legend {
     display: flex;
     align-items: center;
-    gap: 4px;
-    margin-top: 0.55rem;
+    gap: 5px;
+    margin-top: 0.6rem;
     font-size: 0.6875rem;
     color: var(--text-faint);
+  }
+  .heat__legend .heat__cell {
+    width: 10px;
+    height: 10px;
+  }
+  .heat__legend .heat__cell::after {
+    margin: 3.5px auto;
+  }
+  .heat__legend-gap {
+    width: 0.5rem;
   }
   .heat__empty {
     font-size: 0.8125rem;

@@ -19,6 +19,12 @@ interface Props {
   publishedTime?: string;
   /** 是否输出到 sitemap（默认 true） */
   noindex?: boolean;
+  /**
+   * 不要外层 .container 内框（默认 false）。
+   * 首页首屏要做通栏出血的名片，被 62rem 内框框住就出血不了，
+   * 所以首页用 bare 模式，自己给下面每块内容套 .container。
+   */
+  bare?: boolean;
 }
 
 const {
@@ -27,6 +33,7 @@ const {
   type = 'website',
   publishedTime,
   noindex = false,
+  bare = false,
 } = Astro.props;
 
 /** 首页用「站名 · 短标语」，内页用「页面名 — 站名」 */
@@ -124,9 +131,7 @@ const ogImage = new URL(
     <a class="skip-link" href="#main">跳到主内容</a>
     <Header />
     <main id="main">
-      <div class="container">
-        <slot />
-      </div>
+      {bare ? <slot /> : <div class="container"><slot /></div>}
     </main>
     <Footer />
 
