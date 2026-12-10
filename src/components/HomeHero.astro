@@ -8,7 +8,8 @@
  *
  * 联系方式（GitHub / 邮箱）只留在侧栏「关于我」里，不在首屏重复出现。
  */
-import { SITE, EFFECTS, avatarText, getDynamicStatus } from '../config';
+import { SITE, EFFECTS, avatarText } from '../config';
+import { getDynamicStatus } from '../utils/status';
 
 interface Stat {
   label: string;
@@ -80,8 +81,10 @@ const status = SITE.profile.status ? getDynamicStatus(new Date()) : '';
    * 状态徽章客户端实时化：用访问者自己的本地时间重算文案并更新，
    * 保证每次访问看到的是「访问者当下」的状态，而不是构建时固定的值。
    * 徽章未渲染（SITE.profile.status 为空）时选择器查不到，直接跳过。
+   *
+   * 从 utils/status 引入（而不是 config），避免把整份站点配置和农历库打进客户端。
    */
-  import { getDynamicStatus } from '../config';
+  import { getDynamicStatus } from '../utils/status';
 
   const badge = document.querySelector<HTMLElement>('[data-dynamic-status]');
   if (badge) {
