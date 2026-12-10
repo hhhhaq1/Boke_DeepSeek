@@ -511,100 +511,9 @@ html.is-theme-switching .mode-toggle__knob {
     color 0.3s ease;
 }
 
-/* ---------- 首页个人名片（Hero） ---------- */
-.home-hero {
-  padding-block: 1.25rem 2rem;
-  border-bottom: 1px solid var(--border);
-  margin-bottom: 2.25rem;
-}
-
-.home-hero__top {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-end;
-  justify-content: space-between;
-  gap: 1.25rem 2rem;
-}
-
-.home-hero__id {
-  display: flex;
-  align-items: center;
-  gap: 1rem;
-  min-width: 0;
-}
-
-.home-hero__avatar {
-  flex: none;
-  display: grid;
-  place-items: center;
-  width: 3.75rem;
-  height: 3.75rem;
-  border-radius: 50%;
-  overflow: hidden;
-  background: var(--accent);
-  color: var(--accent-contrast);
-  font-size: 1.5rem;
-  font-weight: 600;
-  line-height: 1;
-  user-select: none;
-}
-.home-hero__avatar img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-}
-
-.home-hero__who {
-  min-width: 0;
-}
-
-.home-hero__name-row {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 0.6rem;
-  margin-bottom: 0.35rem;
-}
-.home-hero__name {
-  margin: 0;
-  font-size: clamp(1.75rem, 4.4vw, 2.35rem);
-  line-height: 1.15;
-  letter-spacing: -0.025em;
-}
-
-/* 站名旁的状态徽章：小圆点会缓慢呼吸，是整页唯一的「活」元素 */
-.home-hero__status {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.35rem;
-  padding: 0.15rem 0.6rem;
-  border: 1px solid var(--border);
-  border-radius: 999px;
-  background: var(--bg-soft);
-  color: var(--text-soft);
-  font-size: 0.75rem;
-  font-weight: 400;
-  line-height: 1.7;
-}
-.home-hero__status-dot {
-  width: 0.4rem;
-  height: 0.4rem;
-  border-radius: 50%;
-  background: var(--accent);
-}
-
-.home-hero__desc {
-  margin: 0;
-  font-size: 1.0625rem;
-  color: var(--text-soft);
-  max-width: 34rem;
-}
-
-.home-hero__actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.5rem;
-}
+/* 首页个人名片（Hero）的样式在 src/components/HomeHero.astro 里，随组件走：
+   它是一个通栏出血块，样式只服务首页，留在全局表里反而容易被别处误伤。
+   下面紧接着的 .btn 仍是全站通用按钮。 */
 
 /* ---------- 通用按钮 ---------- */
 .btn {
@@ -643,62 +552,8 @@ html.is-theme-switching .mode-toggle__knob {
   opacity: 0.86;
 }
 
-/* ---------- 名片下方的内容地图 ---------- */
-/* 每一格都是链接：数字是入口，不是装饰。
-   箭头只在 hover 时出现——平时保持安静，避免首屏出现三个抢眼的按钮 */
-.home-stats {
-  display: grid;
-  /* auto-fit + 6.5rem：窄屏也能三格排成一行，不会变成「2 + 1」的残局 */
-  grid-template-columns: repeat(auto-fit, minmax(6.5rem, 1fr));
-  gap: 0.75rem;
-  margin: 2rem 0 0;
-  padding: 0;
-}
-.home-stat {
-  display: block;
-  padding: 0.7rem 0.9rem;
-  border: 1px solid var(--border);
-  border-radius: var(--radius-sm);
-  background: var(--bg-elev);
-  color: inherit;
-  transition:
-    border-color 0.18s ease,
-    transform 0.18s ease,
-    background 0.18s ease;
-}
-.home-stat:hover {
-  border-color: var(--accent);
-  transform: translateY(-2px);
-  text-decoration: none;
-}
-.home-stat__label {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.4rem;
-  font-size: 0.75rem;
-  color: var(--text-faint);
-}
-.home-stat__label::after {
-  content: '→';
-  color: var(--accent);
-  opacity: 0;
-  transform: translateX(-3px);
-  transition: opacity 0.18s ease, transform 0.18s ease;
-}
-.home-stat:hover .home-stat__label::after {
-  opacity: 1;
-  transform: none;
-}
-.home-stat__value {
-  display: block;
-  margin: 0.1rem 0 0;
-  font-size: 1.25rem;
-  font-weight: 600;
-  letter-spacing: -0.01em;
-  font-variant-numeric: tabular-nums;
-  color: var(--text);
-}
+/* 统计带已整体下线（首页改为：名片 → 说说 → 文章 → 下班后清单），
+   旧的 .home-stats / .home-stat 样式一并删除。 */
 
 /* ---------- 首页主副栏布局 ---------- */
 .home-layout {
@@ -2778,35 +2633,7 @@ body.is-lightbox-open {
   main {
     padding-block: 1.5rem 3rem;
   }
-  /* 首页名片在窄屏竖排；统计带只有 3 项，继续三列排一行，
-     掉成「2 + 1」会让最后一项孤零零占满整行 */
-  .home-hero {
-    padding-block: 0.75rem 1.5rem;
-    margin-bottom: 1.75rem;
-  }
-  .home-hero__top {
-    flex-direction: column;
-    align-items: stretch;
-  }
-  .home-hero__avatar {
-    width: 3rem;
-    height: 3rem;
-    font-size: 1.25rem;
-  }
-  .home-hero__desc {
-    font-size: 1rem;
-  }
-  .home-stats {
-    grid-template-columns: repeat(3, minmax(0, 1fr));
-    gap: 0.6rem;
-    margin-top: 1.5rem;
-  }
-  .home-stat {
-    padding: 0.6rem 0.75rem;
-  }
-  .home-stat__value {
-    font-size: 1.125rem;
-  }
+  /* 首页名片在窄屏竖排（样式见 HomeHero 组件自身） */
   .home-layout {
     gap: 1.75rem;
   }

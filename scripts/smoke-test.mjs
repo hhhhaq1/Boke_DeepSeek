@@ -27,8 +27,9 @@ const postPath = `/blog/${encodeURIComponent(firstPostSlug)}/`;
 
 const home = await get('/');
 check('首页返回 200', home.status === 200);
-check('首页有个人名片', home.html.includes('home-hero__name') && home.html.includes('home-hero__avatar'));
-check('首页有统计带', home.html.includes('home-stats') && home.html.includes('home-stat__value'));
+check('首页有个人名片', home.html.includes('hero__name') && home.html.includes('hero__avatar'));
+// 统计带已下线：首页不再显示「文章 N 篇 / 说说 N 条 / 运行 N 天」那一条
+check('首页不再有统计带', !home.html.includes('home-stats') && !home.html.includes('home-stat__value'));
 // 快捷入口的文案可随意改，这里只要求首页存在通往 /posts/ 和 /notes/ 的入口
 check(
   '首页有通往文章/说说的入口',
@@ -36,6 +37,10 @@ check(
 );
 // 首页结构：说说（含热力图）→ 文章 → 下班后清单，自上而下三块，不再放侧栏「关于我」
 check('首页有说说热力图', home.html.includes('heat__grid') && home.html.includes('说说热力图'));
+// 热力图是二值打卡图：只有「发/没发」，不再输出 l1–l4 四级色阶
+check('热力图为二值显示', home.html.includes('heat__cell') && !home.html.includes('heat__cell--l1'));
+check('首页说说用时间轴', home.html.includes('tl__card') && home.html.includes('tl__item'));
+check('首页名片有背景层', home.html.includes('hero__bg') && home.html.includes('hero__pill'));
 check('首页有下班后清单', home.html.includes('after-card') && home.html.includes('下班后清单'));
 check('首页不放「关于我」侧栏', !home.html.includes('home-side'));
 const homeBlocks = ['heat__grid', 'post-card__cover', 'after-card'].map((k) =>

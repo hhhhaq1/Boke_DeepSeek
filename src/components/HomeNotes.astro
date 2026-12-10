@@ -1,10 +1,16 @@
 ---
 /**
- * 首页「说说」区块：最新几条说说 + 热力图。
+ * 首页「说说」区块：时间轴形式的几条最新说说 + 热力图。
  *
- * 为什么不用 NoteCard：首页是「一览」，卡片要轻——不带头像和作者署名
- * （全站只有站长一个人，重复出现只会显重），只留分类、时间、正文和配图缩略。
- * 完整形态（点赞、九宫格、置顶）在 /notes/ 里。
+ * 为什么首页用时间轴而不是卡片墙：下面紧跟着就是「文章」的横向大卡，
+ * 再用一排同形状的卡片，两块内容会长得一模一样。时间轴把「碎片、随手」
+ * 这件事本身说清楚了，也把两块区的视觉语言分开了。
+ *
+ * 配图规则（首页只求好扫读，不追求看全）：
+ *   - 1 张：放在正文右侧，4:3，占 38% 宽
+ *   - 2–3 张：正文下方等宽横排，统一 96px 高
+ *   - 更多：只显示前 3 张，右上角一个 +N
+ * 完整九宫格在 /notes/ 里。
  */
 import { render } from 'astro:content';
 import Icon from './Icon.astro';
@@ -44,52 +50,65 @@ const fmt = (d: Date) =>
 
   {
     items.length > 0 ? (
-      <ol class="home-notes">
-        {items.map(({ note, Content }) => (
-          <li class="home-note reveal">
-            <div class="home-note__top">
-              <span
-                class="note__cat"
-                style={`--cat:${categoryColor(note.data.category)}`}
-              >
-                {note.data.category}
-              </span>
-              {note.data.pinned && <span class="home-note__pin">置顶</span>}
-              <time class="home-note__time" datetime={note.data.pubDate.toISOString()}>
-                {fmt(note.data.pubDate)}
-              </time>
-            </div>
+      <ol class="tl">
+        {items.map(({ note, Content }) => {
+          const imgs = note.data.images;
+          return (
+            <li class="tl__item reveal">
+              <div class="tl__card">
+                <div class="tl__main">
+                  <div class="tl__top">
+                    <span class="note__cat" style={`--cat:${categoryColor(note.data.category)}`}>
+                      {note.data.category}
+                    </span>
+                    {note.data.pinned && <span class="tl__pin">置顶</span>}
+                    <time class="tl__time" datetime={note.data.pubDate.toISOString()}>
+                      {fmt(note.data.pubDate)}
+                    </time>
+                  </div>
 
-            <div class="home-note__body">
-              <Content />
-            </div>
+                  <div class="tl__body">
+                    <Content />
+                  </div>
 
-            <div class="home-note__foot">
-              {note.data.location && (
-                <span class="home-note__meta">
-                  <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                    <path d="M20 10.2c0 5.6-8 11.4-8 11.4S4 15.8 4 10.2a8 8 0 0 1 16 0z" />
-                    <circle cx="12" cy="10.2" r="2.8" />
-                  </svg>
-                  {note.data.location}
-                </span>
-              )}
-              {note.data.mood && (
-                <span class="home-note__meta" aria-hidden="true">{note.data.mood}</span>
-              )}
-              {note.data.images.length > 0 && (
-                <span class="home-note__thumbs">
-                  {note.data.images.slice(0, 3).map((src) => (
-                    <img src={src} alt="" loading="lazy" decoding="async" />
-                  ))}
-                  {note.data.images.length > 3 && (
-                    <span class="home-note__more-img">+{note.data.images.length - 3}</span>
+                  {(note.data.location || note.data.mood) && (
+                    <div class="tl__meta">
+                      {note.data.location && (
+                        <span>
+                          <svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+                            <path d="M20 10.2c0 5.6-8 11.4-8 11.4S4 15.8 4 10.2a8 8 0 0 1 16 0z" />
+                            <circle cx="12" cy="10.2" r="2.8" />
+                          </svg>
+                          {note.data.location}
+                        </span>
+                      )}
+                      {note.data.mood && <span aria-hidden="true">{note.data.mood}</span>}
+                    </div>
                   )}
-                </span>
-              )}
-            </div>
-          </li>
-        ))}
+                </div>
+
+                {imgs.length === 1 && (
+                  <figure class="tl__single">
+                    <img src={imgs[0]} alt="" loading="lazy" decoding="async" />
+                  </figure>
+                )}
+
+                {imgs.length > 1 && (
+                  <div class="tl__band">
+                    {imgs.slice(0, 3).map((src) => (
+                      <span class="tl__band-cell">
+                        <img src={src} alt="" loading="lazy" decoding="async" />
+                      </span>
+                    ))}
+                    {imgs.length > 3 && (
+                      <span class="tl__band-more" aria-hidden="true">+{imgs.length - 3}</span>
+                    )}
+                  </div>
+                )}
+              </div>
+            </li>
+          );
+        })}
       </ol>
     ) : (
       <p class="empty">还没有说说。</p>
@@ -101,102 +120,204 @@ const fmt = (d: Date) =>
 
 <style>
   .home-block__hint {
-    margin: -0.3rem 0 0.85rem;
+    margin: -0.35rem 0 1.1rem;
     font-size: 0.8125rem;
     color: var(--text-faint);
   }
-  .home-notes {
+
+  /* ---------- 时间轴：一根细竖线 + 每条的实心点 ---------- */
+  .tl {
+    position: relative;
     list-style: none;
-    margin: 0;
-    padding: 0;
+    margin: 0 0 0 0.15rem;
+    padding: 0 0 0 1.65rem;
     display: grid;
-    gap: 0.6rem;
+    gap: 0.8rem;
   }
-  .home-note {
+  .tl::before {
+    content: '';
+    position: absolute;
+    left: 0.22rem;
+    top: 0.6rem;
+    bottom: 0.6rem;
+    width: 2px;
+    border-radius: 999px;
+    /* 首页底下是一层照片/渐变背景，--border 在这个底色上基本看不见，
+       所以用 --text-faint 掺一点，保证这根线在日夜两套主题里都站得住 */
+    background: color-mix(in srgb, var(--text-faint) 55%, transparent);
+  }
+  .tl__item {
+    position: relative;
     list-style: none;
-    padding: 0.95rem 1.05rem 0.85rem;
+    min-width: 0;
+  }
+  /* 轴上的点：一圈底色 + 一颗实心，视觉上「长」在竖线上。
+     left 是按「竖线在 .tl 里 0.28rem、点在 item 里」倒算出来的：
+     0.28rem - 点半径 0.25rem - item 缩进 1.65rem ≈ -1.62rem */
+  .tl__item::before {
+    content: '';
+    position: absolute;
+    left: -1.62rem;
+    top: 1.05rem;
+    width: 0.5rem;
+    height: 0.5rem;
+    border-radius: 50%;
+    background: var(--accent);
+    box-shadow: 0 0 0 0.25rem var(--bg-soft);
+  }
+
+  .tl__card {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 0.7rem;
+    padding: 0.95rem 1.05rem 0.9rem;
     border: 1px solid var(--border);
     border-radius: var(--radius);
     background: var(--bg-elev);
-    transition: border-color 0.18s ease, transform 0.18s ease;
+    transition: border-color 0.18s ease;
   }
-  .home-note:hover {
+  .tl__card:hover {
     border-color: var(--border-strong);
-    transform: translateY(-1px);
   }
-  .home-note__top {
+  .tl__main {
+    min-width: 0;
+  }
+
+  .tl__top {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
     gap: 0.5rem;
-    margin-bottom: 0.45rem;
+    margin-bottom: 0.4rem;
   }
-  .home-note__pin {
+  .tl__pin {
     font-size: 0.6875rem;
     color: var(--accent);
     border: 1px solid var(--accent-soft);
     background: var(--accent-soft);
     border-radius: 999px;
-    padding: 0.05rem 0.4rem;
+    padding: 0.02rem 0.4rem;
   }
-  .home-note__time {
+  .tl__time {
     margin-left: auto;
     font-size: 0.75rem;
     color: var(--text-faint);
     font-variant-numeric: tabular-nums;
   }
-  .home-note__body {
+
+  .tl__body {
     font-size: 0.9375rem;
     line-height: 1.72;
     color: var(--text);
     overflow: hidden;
   }
   /* 正文由 markdown 渲染，作用域选择器进不去，用 :global 定位 */
-  .home-note__body :global(p) {
+  .tl__body :global(p) {
     margin: 0 0 0.35rem;
   }
-  .home-note__body :global(p:last-child) {
+  .tl__body :global(p:last-child) {
     margin-bottom: 0;
   }
-  .home-note__body :global(blockquote) {
+  .tl__body :global(blockquote) {
     margin: 0.35rem 0 0.4rem;
     padding-left: 0.7rem;
     border-left: 2px solid var(--border-strong);
     color: var(--text-soft);
     font-size: 0.875rem;
   }
-  .home-note__body :global(a) {
+  .tl__body :global(a) {
     color: var(--accent);
   }
-  .home-note__foot {
+
+  .tl__meta {
     display: flex;
     flex-wrap: wrap;
     align-items: center;
     gap: 0.75rem;
-    margin-top: 0.55rem;
+    margin-top: 0.5rem;
+    font-size: 0.75rem;
+    color: var(--text-faint);
   }
-  .home-note__meta {
+  .tl__meta span {
     display: inline-flex;
     align-items: center;
     gap: 0.25rem;
-    font-size: 0.75rem;
-    color: var(--text-faint);
   }
-  .home-note__thumbs {
-    display: inline-flex;
-    align-items: center;
-    gap: 0.3rem;
-    margin-left: auto;
+
+  /* ---------- 一张图：正文下方，按原比例显示，不裁切 ---------- */
+  /* 说说里的图什么比例都有（竖屏截图 0.55、方图 1.0、横图 1.7），
+     硬塞进固定框只能靠 cover 裁，竖屏截图会被切成一条，内容全废。
+     所以这里不设固定框：给最大宽高，让图片自己按原比例缩，
+     最多 16rem 高——既有存在感，又不会把一条说说撑成整屏。 */
+  .tl__single {
+    margin: 0;
+    justify-self: start;
+    max-width: 100%;
   }
-  .home-note__thumbs img {
-    width: 2.25rem;
-    height: 2.25rem;
-    object-fit: cover;
+  .tl__single img {
+    display: block;
+    width: auto;
+    height: auto;
+    max-width: min(100%, 30rem);
+    max-height: 16rem;
     border-radius: var(--radius-sm);
     border: 1px solid var(--border);
+    background: var(--bg-soft);
   }
-  .home-note__more-img {
-    font-size: 0.75rem;
-    color: var(--text-faint);
+
+  /* ---------- 2–3 张：等宽网格，统一比例 ---------- */
+  /* 多图时不需要看全每一张，整齐比完整重要，所以这里统一 4:3 + cover，
+     并且从顶部对齐——截图类内容的关键信息都在上半部分。 */
+  .tl__band {
+    position: relative;
+    display: flex;
+    gap: 0.4rem;
+    max-width: 100%;
+  }
+  .tl__band-cell {
+    flex: 1 1 0;
+    min-width: 0;
+    max-width: 13rem;
+    aspect-ratio: 4 / 3;
+    border-radius: var(--radius-sm);
+    overflow: hidden;
+    border: 1px solid var(--border);
+    background: var(--bg-soft);
+  }
+  .tl__band-cell img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+    object-position: top center;
+    display: block;
+  }
+  .tl__band-more {
+    position: absolute;
+    right: 0.45rem;
+    bottom: 0.45rem;
+    padding: 0.05rem 0.45rem;
+    border-radius: 999px;
+    background: rgba(0, 0, 0, 0.55);
+    color: #fff;
+    font-size: 0.6875rem;
+    line-height: 1.6;
+    backdrop-filter: blur(4px);
+  }
+
+  /* ---------- 响应式：窄屏收紧缩进与图片高度 ---------- */
+  @media (max-width: 40rem) {
+    .tl {
+      padding-left: 1.35rem;
+      gap: 0.7rem;
+    }
+    .tl__item::before {
+      left: -1.32rem;
+    }
+    .tl__single img {
+      max-height: 12rem;
+    }
+    .tl__band-cell {
+      max-width: none;
+    }
   }
 </style>

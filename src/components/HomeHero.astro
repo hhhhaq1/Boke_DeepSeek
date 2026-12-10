@@ -1,94 +1,300 @@
 ---
 /**
- * 首页个人名片头部。
+ * 首页个人名片（Hero）。
  *
- * 左边是「谁」：头像 + 站名 + 状态徽章 + 打字机副标题；
- * 右边是「去哪」：一个主入口（全部文章）；
- * 下面一条统计带——**每一格都是链接**，把"展示数字"变成"内容地图"。
+ * 视觉上是「一整块天空」：通栏出血、底部圆角、背景是日夜两张生成图之一，
+ * 内容在它自己的 62rem 内框里居中，跟下面三个内容区对齐。
  *
- * 联系方式（GitHub / 邮箱）只留在侧栏「关于我」里，不在首屏重复出现。
+ * 因为要出血，这个组件被放在 BaseLayout 的 .container **外面**（index.astro 里 bare 模式），
+ * 所以它自己负责内框宽度与左右留白。
  */
 import { SITE, EFFECTS, avatarText } from '../config';
 import { getDynamicStatus } from '../utils/status';
 
-interface Stat {
-  label: string;
-  value: string;
-  /** 统计项指向的页面；统计带是导航，不是纯展示 */
-  href: string;
-}
-
-interface Props {
-  stats: Stat[];
-}
-
-const { stats } = Astro.props;
-const { avatar } = SITE.profile;
+const { avatar, location, locationDetail, identity, status, signature } = SITE.profile;
 const initial = avatarText();
 
-/**
- * 状态徽章：构建时按服务器时间给一个合理初值（避免闪烁），
- * 页面加载后由下方客户端脚本用访问者真实本地时间重算覆盖。
- * SITE.profile.status 仅在徽章被配置为关闭（空字符串）时禁用显示。
- */
-const status = SITE.profile.status ? getDynamicStatus(new Date()) : '';
+// 服务端先按构建时间算一次，浏览器再用自己的本地时间纠正——静态站只能这样
+const builtStatus = status ? getDynamicStatus(new Date()) : '';
+const place = [location, locationDetail].filter(Boolean).join(' · ');
 ---
 
-<section class="home-hero">
-  <div class="home-hero__top">
-    <div class="home-hero__id">
-      <span class="home-hero__avatar" aria-hidden="true">
-        {avatar ? <img src={avatar} alt="" /> : initial}
-      </span>
+<section class="hero" aria-labelledby="hero-name">
+  <div class="hero__bg" aria-hidden="true"></div>
 
-      <div class="home-hero__who">
-        <div class="home-hero__name-row">
-          <h1 class="home-hero__name">{SITE.heading}</h1>
-          {
-            status && (
-              <span class="home-hero__status" data-dynamic-status>
-                <span class="home-hero__status-dot" aria-hidden="true" />
-                <span class="home-hero__status-text">{status}</span>
-              </span>
-            )
-          }
-        </div>
-        <p class="home-hero__desc" data-typewriter={EFFECTS.typewriter ? '' : undefined}>
-          {SITE.description}
-        </p>
-      </div>
-    </div>
+  <div class="hero__inner">
+    <span class="hero__avatar">
+      {
+        avatar ? (
+          <img src={avatar} alt={`${SITE.author} 的头像`} width="80" height="80" decoding="async" />
+        ) : (
+          initial
+        )
+      }
+    </span>
 
-    <nav class="home-hero__actions" aria-label="快捷入口">
-      <a class="btn btn--primary" href="/posts/">全部文章</a>
-    </nav>
-  </div>
+    <h1 class="hero__name" id="hero-name">{SITE.heading}</h1>
 
-  <nav class="home-stats" aria-label="内容导航">
+    <p class="hero__tagline">{SITE.description}</p>
+
     {
-      stats.map((s) => (
-        <a class="home-stat" href={s.href}>
-          <span class="home-stat__label">{s.label}</span>
-          <span class="home-stat__value">{s.value}</span>
-        </a>
-      ))
+      signature && (
+        <p class="hero__signature" data-typewriter={EFFECTS.typewriter ? '' : undefined}>
+          {signature}
+        </p>
+      )
     }
-  </nav>
+
+    <div class="hero__pills">
+      {
+        builtStatus && (
+          <span class="hero__pill hero__pill--status" data-dynamic-status>
+            <span class="hero__dot" aria-hidden="true" />
+            <span data-dynamic-status-text>{builtStatus}</span>
+          </span>
+        )
+      }
+      {place && <span class="hero__pill">{place}</span>}
+      {identity && <span class="hero__pill">{identity}</span>}
+    </div>
+  </div>
 </section>
 
 <script>
-  /**
-   * 状态徽章客户端实时化：用访问者自己的本地时间重算文案并更新，
-   * 保证每次访问看到的是「访问者当下」的状态，而不是构建时固定的值。
-   * 徽章未渲染（SITE.profile.status 为空）时选择器查不到，直接跳过。
-   *
-   * 从 utils/status 引入（而不是 config），避免把整份站点配置和农历库打进客户端。
-   */
   import { getDynamicStatus } from '../utils/status';
 
-  const badge = document.querySelector<HTMLElement>('[data-dynamic-status]');
-  if (badge) {
-    const textEl = badge.querySelector<HTMLElement>('.home-hero__status-text');
-    if (textEl) textEl.textContent = getDynamicStatus(new Date());
+  // 静态站构建时算出的状态可能已经过时，用访问者本地时间覆盖一次
+  const box = document.querySelector<HTMLElement>('[data-dynamic-status]');
+  const text = box?.querySelector<HTMLElement>('[data-dynamic-status-text]');
+  if (box && text) {
+    const next = getDynamicStatus(new Date());
+    if (next) text.textContent = next;
+    else box.remove();
   }
 </script>
+
+<style>
+  /* ---------- 外壳：通栏出血 + 底部圆角 ---------- */
+  .hero {
+    position: relative;
+    isolation: isolate;
+    overflow: hidden;
+    /* main 上有 padding-block，名片要顶到页头下面，所以把这块留白抵掉 */
+    margin-top: -2.5rem;
+    min-height: clamp(25rem, 50vh, 34rem);
+    display: grid;
+    align-items: center;
+    border-radius: 0 0 1.75rem 1.75rem;
+    /* 无 JS / 未定主题时的兜底天空，别让人看到一块白板 */
+    background: linear-gradient(180deg, #0b1430 0%, #17275c 55%, #2a3d7a 100%);
+
+    /* 默认（深色）配色 */
+    --hero-ink: #f5f8ff;
+    --hero-muted: rgba(226, 236, 255, 0.8);
+    --hero-sign: #dbe7ff;
+    --hero-avatar-ring: rgba(246, 231, 189, 0.55);
+    --hero-avatar-halo: rgba(210, 228, 255, 0.16);
+    --hero-pill-bg: rgba(6, 14, 34, 0.42);
+    --hero-pill-border: rgba(255, 255, 255, 0.24);
+    --hero-pill-ink: rgba(238, 245, 255, 0.92);
+    --hero-dot: #4ade80;
+  }
+
+  /* ---------- 背景图：夜/日两套 ---------- */
+  .hero__bg {
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    background-image: url('/images/hero/hero-night.webp');
+    background-size: cover;
+    background-position: 50% 78%;
+    background-repeat: no-repeat;
+    transform: scale(1.01);
+  }
+  /* 压一层竖向渐变，保证白字在星点上也读得清 */
+  .hero__bg::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background: linear-gradient(
+      180deg,
+      rgba(4, 10, 26, 0.42) 0%,
+      rgba(4, 10, 26, 0.1) 42%,
+      rgba(4, 10, 26, 0.34) 78%,
+      rgba(4, 10, 26, 0.5) 100%
+    );
+  }
+
+  :global(:root[data-theme='neon']) .hero__bg {
+    background-image: url('/images/hero/hero-night.webp');
+  }
+
+  :global(:root[data-theme='glass']) .hero {
+    --hero-ink: #14213c;
+    --hero-muted: rgba(32, 54, 92, 0.78);
+    --hero-sign: #2a56bd;
+    --hero-avatar-ring: rgba(255, 255, 255, 0.9);
+    --hero-avatar-halo: rgba(255, 255, 255, 0.55);
+    --hero-pill-bg: rgba(255, 255, 255, 0.55);
+    --hero-pill-border: rgba(28, 54, 100, 0.16);
+    --hero-pill-ink: rgba(22, 42, 78, 0.9);
+    --hero-dot: #16a34a;
+    background: linear-gradient(180deg, #eef4fb 0%, #dfe9f6 55%, #cfe0f2 100%);
+  }
+  :global(:root[data-theme='glass']) .hero__bg {
+    background-image: url('/images/hero/hero-day.webp');
+  }
+  :global(:root[data-theme='glass']) .hero__bg::after {
+    background: linear-gradient(
+      180deg,
+      rgba(255, 255, 255, 0.62) 0%,
+      rgba(255, 255, 255, 0.26) 46%,
+      rgba(255, 255, 255, 0.42) 100%
+    );
+  }
+
+  /* ---------- 内框：和全站 62rem 对齐 ---------- */
+  .hero__inner {
+    width: 100%;
+    max-width: var(--wide);
+    margin-inline: auto;
+    padding: 3.5rem 1.25rem 3.75rem;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    text-align: center;
+    gap: 0.55rem;
+  }
+
+  /* ---------- 头像：真人照 + 发光描边，贴住天空 ---------- */
+  .hero__avatar {
+    display: grid;
+    place-items: center;
+    width: 5rem;
+    height: 5rem;
+    margin-bottom: 1.1rem;
+    border-radius: 50%;
+    overflow: hidden;
+    border: 1px solid var(--hero-avatar-ring);
+    box-shadow:
+      0 0 0 0.45rem var(--hero-avatar-halo),
+      0 1rem 2.4rem rgba(3, 9, 24, 0.35);
+    background: rgba(255, 255, 255, 0.12);
+    color: var(--hero-ink);
+    font-size: 1.75rem;
+    font-weight: 700;
+    line-height: 1;
+    user-select: none;
+  }
+  .hero__avatar img {
+    width: 100%;
+    height: 100%;
+    object-fit: cover;
+  }
+
+  /* ---------- 名字：衬线大字 ---------- */
+  .hero__name {
+    margin: 0;
+    font-family: var(--font-serif);
+    font-size: clamp(2.15rem, 5.6vw, 3.1rem);
+    font-weight: 900;
+    line-height: 1.1;
+    letter-spacing: 0.06em;
+    color: var(--hero-ink);
+    text-shadow: 0 2px 18px rgba(4, 10, 26, 0.28);
+  }
+
+  .hero__tagline {
+    margin: 0.35rem 0 0;
+    font-size: 1rem;
+    letter-spacing: 0.02em;
+    color: var(--hero-muted);
+  }
+
+  /* ---------- 个性签名：逐字打出来，光标用全站的 --accent ---------- */
+  .hero__signature {
+    margin: 0.85rem 0 0;
+    min-height: 1.9em;
+    font-family: var(--font-serif);
+    font-size: clamp(1.02rem, 2.2vw, 1.22rem);
+    font-weight: 600;
+    letter-spacing: 0.04em;
+    color: var(--hero-sign);
+  }
+
+  /* ---------- 三枚胶囊 ---------- */
+  .hero__pills {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: center;
+    gap: 0.55rem;
+    margin-top: 1.35rem;
+  }
+  .hero__pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.4rem;
+    padding: 0.34rem 0.95rem;
+    border: 1px solid var(--hero-pill-border);
+    border-radius: 999px;
+    background: var(--hero-pill-bg);
+    color: var(--hero-pill-ink);
+    font-size: 0.8125rem;
+    line-height: 1.7;
+    white-space: nowrap;
+    backdrop-filter: blur(8px);
+    -webkit-backdrop-filter: blur(8px);
+  }
+  .hero__dot {
+    width: 0.4rem;
+    height: 0.4rem;
+    border-radius: 50%;
+    background: var(--hero-dot);
+    box-shadow: 0 0 0 0 var(--hero-dot);
+    animation: hero-breath 2.4s ease-out infinite;
+  }
+
+  @keyframes hero-breath {
+    0% {
+      box-shadow: 0 0 0 0 color-mix(in srgb, var(--hero-dot) 55%, transparent);
+    }
+    70% {
+      box-shadow: 0 0 0 0.42rem transparent;
+    }
+    100% {
+      box-shadow: 0 0 0 0 transparent;
+    }
+  }
+
+  /* ---------- 响应式 ---------- */
+  @media (max-width: 40rem) {
+    .hero {
+      margin-top: -1.5rem;
+      min-height: clamp(22rem, 62vh, 30rem);
+      border-radius: 0 0 1.25rem 1.25rem;
+    }
+    .hero__inner {
+      padding: 2.5rem 1rem 2.75rem;
+      gap: 0.45rem;
+    }
+    .hero__avatar {
+      width: 4.25rem;
+      height: 4.25rem;
+      margin-bottom: 0.85rem;
+    }
+    .hero__pills {
+      margin-top: 1.1rem;
+      gap: 0.45rem;
+    }
+    .hero__pill {
+      font-size: 0.75rem;
+      padding: 0.28rem 0.75rem;
+    }
+  }
+
+  @media (prefers-reduced-motion: reduce) {
+    .hero__dot {
+      animation: none;
+    }
+  }
+</style>

@@ -1,9 +1,10 @@
 ---
 /**
- * 首页：名片 → 说说（含热力图）→ 文章 → 下班后清单。
+ * 首页：名片 → 说说（时间轴 + 热力图）→ 文章 → 下班后清单。
  *
- * 单列自上而下，不放「关于我」——想看自介绍去 /about/。
- * 版心收窄到 52rem：名片仍然是整幅宽，正文区窄一点更好读。
+ * 单列自上而下，不放「关于我」——想看自我介绍去 /about/。
+ * 名片要通栏出血，所以这一页用 bare 模式（不要外层的 62rem 内框），
+ * 下面三块内容自己套 .container。
  */
 import BaseLayout from '../layouts/BaseLayout.astro';
 import HomeHero from '../components/HomeHero.astro';
@@ -11,7 +12,7 @@ import HomeNotes from '../components/HomeNotes.astro';
 import AfterWork from '../components/AfterWork.astro';
 import PostCard from '../components/PostCard.astro';
 import Icon from '../components/Icon.astro';
-import { SITE, daysSince, assignCovers } from '../config';
+import { SITE, assignCovers } from '../config';
 import { getSortedPosts } from '../utils/posts';
 import { getSortedNotes } from '../utils/notes';
 
@@ -26,71 +27,62 @@ const covers = assignCovers(list.map((p) => p.data.title));
 /** 首页露出几条说说；热力图用全部数据统计 */
 const HOME_NOTE_COUNT = 3;
 const homeNotes = notes.slice(0, HOME_NOTE_COUNT);
-
-/**
- * 名片下方的统计带。
- *
- * 每一项都指向一个真实页面——统计带是「内容地图」，不是装饰。
- * 去掉了原来的「字数」：只有一篇文章时它会显示「18」，
- * 等于在首屏主动告诉访客这里没东西可看。
- */
-const stats = [
-  { label: '文章', value: `${posts.length} 篇`, href: '/posts/' },
-  { label: '说说', value: `${notes.length} 条`, href: '/notes/' },
-  { label: '运行', value: `${daysSince(SITE.foundedAt)} 天`, href: '/about/' },
-];
 ---
 
-<BaseLayout description={SITE.description}>
-  <HomeHero stats={stats} />
+<BaseLayout description={SITE.description} bare>
+  <HomeHero />
 
-  <div class="home-stack">
-    <HomeNotes notes={homeNotes} all={notes} total={notes.length} />
+  <div class="container">
+    <div class="home-stack">
+      <HomeNotes notes={homeNotes} all={notes} total={notes.length} />
 
-    <section class="home-block" id="posts" aria-labelledby="home-posts-title">
-      <div class="section-head">
-        <h2 class="section-head__title" id="home-posts-title">
-          <Icon name="doc" class="section-head__icon" />
-          最新文章
-        </h2>
-        <a class="section-head__more" href="/posts/">全部 {posts.length} 篇</a>
-      </div>
+      <section class="home-block" id="posts" aria-labelledby="home-posts-title">
+        <div class="section-head">
+          <h2 class="section-head__title" id="home-posts-title">
+            <Icon name="doc" class="section-head__icon" />
+            最新文章
+          </h2>
+          <a class="section-head__more" href="/posts/">全部 {posts.length} 篇</a>
+        </div>
 
-      {
-        list.length > 0 ? (
-          <ul class="post-list">
-            {list.map((post, i) => (
-              <PostCard
-                id={post.id}
-                title={post.data.title}
-                description={post.data.description}
-                pubDate={post.data.pubDate}
-                tags={post.data.tags}
-                body={post.body ?? ''}
-                cover={post.data.cover}
-                coverFrom={covers[i].from}
-                coverTo={covers[i].to}
-              />
-            ))}
-          </ul>
-        ) : (
-          <p class="empty">
-            还没有文章。在 <code>src/content/blog/</code> 下新建一个 <code>.md</code> 文件就能开始写作。
-          </p>
-        )
-      }
-    </section>
+        {
+          list.length > 0 ? (
+            <ul class="post-list">
+              {list.map((post, i) => (
+                <PostCard
+                  id={post.id}
+                  title={post.data.title}
+                  description={post.data.description}
+                  pubDate={post.data.pubDate}
+                  tags={post.data.tags}
+                  body={post.body ?? ''}
+                  cover={post.data.cover}
+                  coverFrom={covers[i].from}
+                  coverTo={covers[i].to}
+                />
+              ))}
+            </ul>
+          ) : (
+            <p class="empty">
+              还没有文章。在 <code>src/content/blog/</code> 下新建一个 <code>.md</code> 文件就能开始写作。
+            </p>
+          )
+        }
+      </section>
 
-    <AfterWork />
+      <AfterWork />
+    </div>
   </div>
 </BaseLayout>
 
 <style>
+  /* 名片已经顶到页头下面，这里补回它下沿到第一块内容之间的呼吸 */
   .home-stack {
     display: grid;
-    gap: 2.6rem;
+    gap: 2.9rem;
     max-width: 52rem;
     margin-inline: auto;
+    padding-top: 2.75rem;
   }
   .home-block {
     scroll-margin-top: 5.5rem;
