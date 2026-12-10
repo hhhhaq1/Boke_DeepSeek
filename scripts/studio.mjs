@@ -39,6 +39,12 @@ const DIRS = {
   },
 };
 
+/* 站点级配置（首页「下班后清单」+ 说说分类标签），写作台「站点」面板读写这两个文件 */
+const SITE_FILES = {
+  categories: path.join(ROOT, 'src/data/note-categories.json'),
+  afterwork: path.join(ROOT, 'src/data/afterwork.json'),
+};
+
 /* ------------------------------------------------------------------ */
 /* 小工具                                                              */
 /* ------------------------------------------------------------------ */
@@ -188,6 +194,16 @@ function buildPostMd(d, body) {
 /* ------------------------------------------------------------------ */
 
 async function readCategories() {
+  // 优先读 src/data/note-categories.json（写作台维护的那个文件）
+  try {
+    const arr = JSON.parse(await fs.readFile(SITE_FILES.categories, 'utf8'));
+    if (Array.isArray(arr)) {
+      const names = arr.map((c) => String(c?.name || '').trim()).filter(Boolean);
+      if (names.length) return names;
+    }
+  } catch {
+    /* 回退到老结构 */
+  }
   try {
     const src = await fs.readFile(path.join(ROOT, 'src/config.ts'), 'utf8');
     const block = /NOTE_CATEGORIES[^=]*=\s*\[([\s\S]*?)\];/.exec(src);
@@ -208,6 +224,110 @@ async function readDefaultAuthor() {
   } catch {
     return '站长';
   }
+}
+
+/* ------------------------------------------------------------------ */
+/* 站点配置：src/data/*.json                                           */
+/* ------------------------------------------------------------------ */
+
+const HEX_COLOR = /^#[0-9a-fA-F]{6}$/;
+
+const emptyAfterwork = () => ({ reading: { books: [] }, playing: { games: [] }, listening: { desc: '', artists: [] } });
+
+async function readSite() {
+  let categories = [];
+  try {
+    const arr = JSON.parse(await fs.readFile(SITE_FILES.categories, 'utf8'));
+    if (Array.isArray(arr)) categories = arr;
+  } catch {
+    /* 文件没了就走空 */
+  }
+
+  let afterwork = emptyAfterwork();
+  try {
+    const obj = JSON.parse(await fs.readFile(SITE_FILES.afterwork, 'utf8'));
+    if (obj && typeof obj === 'object') afterwork = { ...emptyAfterwork(), ...obj };
+  } catch {
+    /* 同上 */
+  }
+
+  return { categories, afterwork };
+}
+
+const clampProgress = (v) => {
+  const n = Math.round(Number(v));
+  if (!Number.isFinite(n)) return 0;
+  return Math.min(100, Math.max(0, n));
+};
+
+function cleanCategories(input) {
+  const out = [];
+  for (const item of Array.isArray(input) ? input : []) {
+    const name = String(item?.name || '').trim().replace(/\s+/g, ' ').slice(0, 12);
+    if (!name || out.some((c) => c.name === name)) continue;
+    const color = String(item?.color || '').trim();
+    out.push({ name, color: HEX_COLOR.test(color) ? color : '#94a3b8' });
+  }
+  return out;
+}
+
+function cleanAfterwork(input) {
+  const d = input && typeof input === 'object' ? input : {};
+
+  const books = [];
+  for (const b of Array.isArray(d.reading?.books) ? d.reading.books : []) {
+    const title = String(b?.title || '').trim().slice(0, 60);
+    if (!title) continue;
+    const book = { title };
+    const author = String(b?.author || '').trim().slice(0, 40);
+    if (author) book.author = author;
+    book.progress = clampProgress(b?.progress);
+    books.push(book);
+  }
+
+  const games = [];
+  for (const g of Array.isArray(d.playing?.games) ? d.playing.games : []) {
+    const name = String(g?.name || '').trim().slice(0, 60);
+    if (!name) continue;
+    const game = { name };
+    const note = String(g?.note || '').trim().slice(0, 60);
+    if (note) game.note = note;
+    games.push(game);
+  }
+
+  const artists = [];
+  for (const a of Array.isArray(d.listening?.artists) ? d.listening.artists : []) {
+    const name = String(a || '').trim().slice(0, 30);
+    if (name && !artists.includes(name)) artists.push(name);
+  }
+
+  return {
+    reading: { books },
+    playing: { games },
+    listening: { desc: String(d.listening?.desc || '').trim().slice(0, 80), artists },
+  };
+}
+
+async function handleSiteSave(payload) {
+  const categories = cleanCategories(payload?.categories);
+  if (!categories.length) throw new Error('分类标签至少要留一个');
+
+  const afterwork = cleanAfterwork(payload?.afterwork);
+  const write = (file, data) => fs.writeFile(file, `${JSON.stringify(data, null, 2)}\n`, 'utf8');
+
+  await fs.mkdir(path.dirname(SITE_FILES.categories), { recursive: true });
+  await write(SITE_FILES.categories, categories);
+  await write(SITE_FILES.afterwork, afterwork);
+
+  return {
+    ok: true,
+    categories,
+    afterwork,
+    files: [
+      path.relative(ROOT, SITE_FILES.categories).split(path.sep).join('/'),
+      path.relative(ROOT, SITE_FILES.afterwork).split(path.sep).join('/'),
+    ],
+  };
 }
 
 async function listType(type) {
@@ -573,6 +693,14 @@ const server = http.createServer(async (req, res) => {
 
     if (req.method === 'POST' && p === '/api/publish') {
       return json(res, 200, await handlePublish(await readJson(req)));
+    }
+
+    if (req.method === 'GET' && p === '/api/site') {
+      return json(res, 200, await readSite());
+    }
+
+    if (req.method === 'POST' && p === '/api/site') {
+      return json(res, 200, await handleSiteSave(await readJson(req)));
     }
 
     if (req.method === 'GET' && p === '/api/git') {

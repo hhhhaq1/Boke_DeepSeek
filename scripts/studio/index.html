@@ -38,6 +38,7 @@
     <div class="topbar__right">
       <span id="gitPill" class="pill" title="仓库状态">…</span>
       <button id="btnLibrary" class="btn btn--ghost" type="button" title="内容库（Ctrl+K）">内容库</button>
+      <button id="btnSite" class="btn btn--ghost" type="button" title="站点配置：说说分类、在读 / 在玩 / 在听">站点</button>
       <button id="btnNew" class="btn btn--ghost" type="button">新建</button>
       <button id="btnPreviewToggle" class="btn btn--ghost btn--sm btn--preview-toggle" type="button" title="显示 / 隐藏预览">预览</button>
       <button id="btnTheme" class="iconbtn" type="button" title="切换日间 / 夜间">
@@ -236,6 +237,74 @@
     <div class="library__foot">
       <span id="libCount">—</span>
       <span>删除会移入 .trash/，可手动恢复</span>
+    </div>
+  </div>
+</div>
+
+<div class="overlay" id="siteOverlay">
+  <div class="library library--site" role="dialog" aria-label="站点配置">
+    <div class="library__head library__head--site">
+      <div>
+        <h2 class="site__title">站点配置</h2>
+        <p class="site__sub">说说分类标签 · 首页下班后清单</p>
+      </div>
+      <button id="btnSiteClose" class="iconbtn" type="button" title="关闭（Esc）">✕</button>
+    </div>
+
+    <div class="site__body" id="siteBody">
+
+      <section class="site-block">
+        <div class="site-block__head">
+          <h3>说说分类标签</h3>
+          <span class="site-block__hint">顺序就是筛选栏的顺序，颜色只用来画小圆点</span>
+        </div>
+        <div id="siteCats" class="site-rows"></div>
+        <button id="btnAddCat" class="btn btn--ghost btn--sm" type="button">+ 加一个分类</button>
+      </section>
+
+      <section class="site-block">
+        <div class="site-block__head">
+          <h3>在读</h3>
+          <span class="site-block__hint">进度 0–100，填 100 显示「已读完」</span>
+        </div>
+        <div id="siteBooks" class="site-rows"></div>
+        <button id="btnAddBook" class="btn btn--ghost btn--sm" type="button">+ 加一本</button>
+      </section>
+
+      <section class="site-block">
+        <div class="site-block__head">
+          <h3>在玩</h3>
+          <span class="site-block__hint">备注写一句就行，可以留空</span>
+        </div>
+        <div id="siteGames" class="site-rows"></div>
+        <button id="btnAddGame" class="btn btn--ghost btn--sm" type="button">+ 加一个</button>
+      </section>
+
+      <section class="site-block">
+        <div class="site-block__head">
+          <h3>在听</h3>
+          <span class="site-block__hint">歌单描述一句话，歌手用逗号分隔</span>
+        </div>
+        <div class="site-rows">
+          <div class="site-row site-row--stack">
+            <label class="site-row__label" for="siteListenDesc">描述</label>
+            <input id="siteListenDesc" type="text" placeholder="网易云 · 华语歌单，睡前循环。" />
+          </div>
+          <div class="site-row site-row--stack">
+            <label class="site-row__label" for="siteListenArtists">歌手 / 乐队</label>
+            <input id="siteListenArtists" type="text" placeholder="陈奕迅, 陶喆, 梁博" />
+          </div>
+        </div>
+      </section>
+
+    </div>
+
+    <div class="library__foot">
+      <span id="siteHint">改完点保存，再点发布才会提交到仓库</span>
+      <div class="site__actions">
+        <button id="btnSiteSave" class="btn btn--solid" type="button">保存</button>
+        <button id="btnSitePublish" class="btn btn--primary" type="button">保存并发布</button>
+      </div>
     </div>
   </div>
 </div>
