@@ -1,6 +1,13 @@
 /**
  * 站点级配置：改这里就能换掉全站文案，不必翻模板。
+ *
+ * 有两块数据单独放在 src/data/*.json 里，因为写作台要能直接改：
+ *   src/data/afterwork.json        下班后清单（在读 / 在玩 / 在听）
+ *   src/data/note-categories.json  说说分类标签（名称 + 颜色 + 顺序）
+ * 手改 JSON 和手改这里等价，写作台的「站点」面板写的就是这两个文件。
  */
+import afterworkData from './data/afterwork.json';
+import categoryData from './data/note-categories.json';
 
 export const SITE = {
   /** 站名：Header 品牌、og:site_name、RSS 标题都用它 */
@@ -147,7 +154,7 @@ export const SITE = {
 /**
  * 首页「下班后清单」——三张卡：在读 / 在玩 / 在听。
  *
- * 纯静态内容，改这里就能更新首页，不用碰模板。
+ * 数据在 src/data/afterwork.json（写作台「站点」面板可以直接改）。
  * 只改数据、不加结构：想停用某一栏，把对应数组留空即可（空的整卡不渲染）。
  *
  * - reading.books：progress 写 0–100，等于 100 时显示「已读完」
@@ -170,25 +177,10 @@ export const AFTERWORK: {
   reading: { books: AfterWorkBook[] };
   playing: { games: AfterWorkGame[] };
   listening: { desc?: string; artists: string[] };
-} = {
-  reading: {
-    books: [
-      { title: '《挪威的森林》', author: '村上春树', progress: 62 },
-      { title: '《窄门》', author: '纪德', progress: 48 },
-      { title: '《长安的荔枝》', author: '马伯庸', progress: 100 },
-    ],
-  },
-  playing: {
-    games: [
-      { name: '《黑神话：悟空》', note: '二周目慢慢推，不赶进度' },
-      { name: '海克斯大乱斗', note: '下班开黑，随缘上分' },
-      { name: '原神', note: '每日委托打卡型选手' },
-    ],
-  },
-  listening: {
-    desc: '网易云 · 华语歌单，睡前循环。',
-    artists: ['陈奕迅', '陶喆', '梁博'],
-  },
+} = afterworkData as {
+  reading: { books: AfterWorkBook[] };
+  playing: { games: AfterWorkGame[] };
+  listening: { desc?: string; artists: string[] };
 };
 
 /**
@@ -248,17 +240,15 @@ export const COVER_GRADIENTS: readonly (readonly [string, string])[] = [
 /**
  * 说说分类。
  *
+ * 数据在 src/data/note-categories.json（写作台「站点」面板可以直接加删改）。
+ *
  * - 数组顺序 = 说说页筛选栏的排列顺序
  * - `color` 只用来画分类小圆点和徽章底色，**不当文字颜色用**（这些饱和度当文字对比度不够）
  * - 想加分类就在这里加一行；就算不加，说说里直接写也能用，只是颜色走默认灰
  * - 「杂项」建议放在最后，它是兜底分类
  */
-export const NOTE_CATEGORIES: readonly { name: string; color: string }[] = [
-  { name: '喝酒', color: '#f59e0b' },
-  { name: '读书', color: '#8b5cf6' },
-  { name: '旅行', color: '#0ea5e9' },
-  { name: '杂项', color: '#94a3b8' },
-];
+export const NOTE_CATEGORIES: readonly { name: string; color: string }[] =
+  categoryData as readonly { name: string; color: string }[];
 
 /** 没在 NOTE_CATEGORIES 里登记过的分类用它 */
 export const CATEGORY_FALLBACK_COLOR = '#94a3b8';

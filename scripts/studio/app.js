@@ -931,6 +931,167 @@ function setType(type, { force = false } = {}) {
   status(type === 'note' ? '新建说说' : '新建文章');
 }
 
+/* ---------------- 站点配置（说说分类 / 在读 / 在玩 / 在听） ---------------- */
+
+const siteState = { categories: [], books: [], games: [] };
+
+const hexSafe = (c) => (/^#[0-9a-fA-F]{6}$/.test(String(c || '')) ? String(c) : '#94a3b8');
+
+const siteEmpty = (text) => `<p class="site-empty">${text}</p>`;
+
+function renderSiteCats() {
+  $('siteCats').innerHTML =
+    siteState.categories
+      .map(
+        (c, i) => `<div class="site-row" data-cat="${i}">
+        <input class="site-color" type="color" value="${hexSafe(c.color)}" title="分类颜色" aria-label="分类颜色" />
+        <input class="site-input" type="text" maxlength="12" value="${escapeHtml(c.name || '')}" placeholder="分类名，如 读书" aria-label="分类名" />
+        <button class="linkbtn" type="button" data-del-cat="${i}">删除</button>
+      </div>`
+      )
+      .join('') || siteEmpty('还没有分类，点下面加一个。');
+}
+
+function renderSiteBooks() {
+  $('siteBooks').innerHTML =
+    siteState.books
+      .map(
+        (b, i) => `<div class="site-row" data-book="${i}">
+        <input class="site-input site-input--grow" type="text" maxlength="60" value="${escapeHtml(b.title || '')}" placeholder="书名，如《窄门》" aria-label="书名" />
+        <input class="site-input site-input--sm" type="text" maxlength="40" value="${escapeHtml(b.author || '')}" placeholder="作者（可空）" aria-label="作者" />
+        <label class="site-progress" title="阅读进度"><input type="number" min="0" max="100" step="1" value="${Number(b.progress) || 0}" aria-label="进度" /><span>%</span></label>
+        <button class="linkbtn" type="button" data-del-book="${i}">删除</button>
+      </div>`
+      )
+      .join('') || siteEmpty('书架上空着，首页这张卡会自动隐藏。');
+}
+
+function renderSiteGames() {
+  $('siteGames').innerHTML =
+    siteState.games
+      .map(
+        (g, i) => `<div class="site-row" data-game="${i}">
+        <input class="site-input site-input--sm" type="text" maxlength="60" value="${escapeHtml(g.name || '')}" placeholder="游戏名" aria-label="游戏名" />
+        <input class="site-input site-input--grow" type="text" maxlength="60" value="${escapeHtml(g.note || '')}" placeholder="一句备注（可空）" aria-label="备注" />
+        <button class="linkbtn" type="button" data-del-game="${i}">删除</button>
+      </div>`
+      )
+      .join('') || siteEmpty('没有在玩的，首页这张卡会自动隐藏。');
+}
+
+function renderSite() {
+  renderSiteCats();
+  renderSiteBooks();
+  renderSiteGames();
+}
+
+/** 把表单里的行读回模型（新增/删除行前先同步，避免丢掉没提交的编辑） */
+function syncSite() {
+  siteState.categories = [...$('siteCats').querySelectorAll('[data-cat]')].map((row) => ({
+    name: row.querySelector('.site-input').value.trim(),
+    color: row.querySelector('.site-color').value,
+  }));
+  siteState.books = [...$('siteBooks').querySelectorAll('[data-book]')].map((row) => ({
+    title: row.querySelector('.site-input--grow').value.trim(),
+    author: row.querySelector('.site-input--sm').value.trim(),
+    progress: Number(row.querySelector('input[type="number"]').value) || 0,
+  }));
+  siteState.games = [...$('siteGames').querySelectorAll('[data-game]')].map((row) => ({
+    name: row.querySelector('.site-input--sm').value.trim(),
+    note: row.querySelector('.site-input--grow').value.trim(),
+  }));
+}
+
+async function openSite() {
+  $('siteOverlay').classList.add('is-open');
+  $('siteHint').textContent = '读取中…';
+  try {
+    const data = await api('/api/site');
+    siteState.categories = (data.categories || []).map((c) => ({ name: c.name || '', color: hexSafe(c.color) }));
+    siteState.books = data.afterwork?.reading?.books || [];
+    siteState.games = data.afterwork?.playing?.games || [];
+    $('siteListenDesc').value = data.afterwork?.listening?.desc || '';
+    $('siteListenArtists').value = (data.afterwork?.listening?.artists || []).join(', ');
+    renderSite();
+    $('siteHint').textContent = '改完点保存，再点发布才会提交到仓库';
+  } catch (err) {
+    $('siteHint').textContent = `读取失败：${err.message}`;
+  }
+}
+
+function closeSite() {
+  $('siteOverlay').classList.remove('is-open');
+}
+
+function setSiteButtons(disabled) {
+  ['btnSiteSave', 'btnSitePublish'].forEach((id) => {
+    $(id).disabled = disabled;
+  });
+}
+
+async function saveSite(publish) {
+  if (state.busy) return;
+  syncSite();
+
+  const categories = siteState.categories.filter((c) => c.name);
+  if (!categories.length) {
+    $('siteHint').textContent = '分类标签至少要留一个';
+    return;
+  }
+
+  const payload = {
+    categories,
+    afterwork: {
+      reading: { books: siteState.books.filter((b) => b.title) },
+      playing: { games: siteState.games.filter((g) => g.name) },
+      listening: {
+        desc: $('siteListenDesc').value.trim(),
+        artists: splitTags($('siteListenArtists').value),
+      },
+    },
+  };
+
+  state.busy = true;
+  setSiteButtons(true);
+  $('siteHint').textContent = '保存中…';
+
+  try {
+    const res = await postJSON('/api/site', payload);
+
+    // 分类下拉跟着更新，新建说说时立刻能选到新分类
+    state.categories = res.categories.map((c) => c.name);
+    const sel = $('fCategory');
+    const prev = sel.value;
+    sel.innerHTML = '';
+    state.categories.forEach((c) => sel.add(new Option(c, c)));
+    sel.value = state.categories.includes(prev)
+      ? prev
+      : state.categories.includes('杂项')
+        ? '杂项'
+        : state.categories[0];
+
+    $('siteHint').textContent = `已保存 ${res.files.join(' + ')}`;
+
+    if (publish) {
+      $('siteHint').textContent = '提交并推送…';
+      const out = await postJSON('/api/publish', { message: 'site: 更新站点配置（分类 / 下班后清单）' });
+      if (!out.ok) {
+        $('siteHint').textContent = `发布失败（${out.step}）：${out.output.split('\n').filter(Boolean).slice(-2).join(' ')}`;
+      } else if (out.step === 'noop') {
+        $('siteHint').textContent = '已保存，没有需要提交的改动';
+      } else {
+        $('siteHint').textContent = '已推送，EdgeOne 会自动重新构建';
+      }
+      await refreshGit();
+    }
+  } catch (err) {
+    $('siteHint').textContent = `保存失败：${err.message}`;
+  } finally {
+    state.busy = false;
+    setSiteButtons(false);
+  }
+}
+
 /* ---------------- 事件绑定 ---------------- */
 
 function bind() {
@@ -956,6 +1117,45 @@ function bind() {
   $('btnLibrary').addEventListener('click', openLibrary);
   $('overlay').addEventListener('click', (e) => {
     if (e.target === $('overlay')) closeLibrary();
+  });
+
+  $('btnSite').addEventListener('click', openSite);
+  $('btnSiteClose').addEventListener('click', closeSite);
+  $('siteOverlay').addEventListener('click', (e) => {
+    if (e.target === $('siteOverlay')) closeSite();
+  });
+  $('btnSiteSave').addEventListener('click', () => saveSite(false));
+  $('btnSitePublish').addEventListener('click', () => saveSite(true));
+
+  $('btnAddCat').addEventListener('click', () => {
+    syncSite();
+    siteState.categories.push({ name: '', color: '#94a3b8' });
+    renderSiteCats();
+  });
+  $('btnAddBook').addEventListener('click', () => {
+    syncSite();
+    siteState.books.push({ title: '', author: '', progress: 0 });
+    renderSiteBooks();
+  });
+  $('btnAddGame').addEventListener('click', () => {
+    syncSite();
+    siteState.games.push({ name: '', note: '' });
+    renderSiteGames();
+  });
+  $('siteBody').addEventListener('click', (e) => {
+    const btn = e.target.closest('[data-del-cat],[data-del-book],[data-del-game]');
+    if (!btn) return;
+    syncSite();
+    if (btn.dataset.delCat !== undefined) {
+      siteState.categories.splice(Number(btn.dataset.delCat), 1);
+      renderSiteCats();
+    } else if (btn.dataset.delBook !== undefined) {
+      siteState.books.splice(Number(btn.dataset.delBook), 1);
+      renderSiteBooks();
+    } else {
+      siteState.games.splice(Number(btn.dataset.delGame), 1);
+      renderSiteGames();
+    }
   });
 
   $('libSearch').addEventListener('input', renderLibrary);
@@ -1075,6 +1275,7 @@ function bind() {
 
     if (e.key === 'Escape') {
       closeLibrary();
+      closeSite();
       return;
     }
 
