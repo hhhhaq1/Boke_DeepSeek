@@ -1,3 +1,6 @@
+// ⚠️ 已停用：本脚本验证的是「按 IP 的 KV 限流」，该实现已随 KV 存储一并移除。
+// 现在的频率限制按昵称计算，覆盖在 node scripts/test-github-backend.mjs 里。
+//
 // 专项验证限流：同一 IP 连续提交应被拦下。
 import { onRequest } from '../functions/api/comments.js';
 

@@ -1,3 +1,7 @@
+// ⚠️ 已停用：本脚本对应「评论存 EdgeOne KV」的旧实现。
+// 现在评论改存 GitHub Issues，请改用 node scripts/test-github-backend.mjs（npm run test:fn）。
+// 保留此文件仅作历史参考，npm 脚本已不再调用它。
+//
 // 对边缘函数 functions/api/comments.js 做一次逻辑自测：
 // 用一个内存版 KV 冒充 EdgeOne 运行时，验证读写、校验、限流等行为。
 //

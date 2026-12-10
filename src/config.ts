@@ -61,12 +61,12 @@ export const SITE = {
   },
   /**
    * 评论系统开关
-   * - 'self'    : 自建 EdgeOne 边缘函数 + KV（当前使用）
+   * - 'self'    : 自建 EdgeOne 边缘函数，数据存 GitHub Issues（当前使用）
    * - 'giscus'  : GitHub Discussions，零后端。注意：要求仓库是**公开**的
    * - 'none'    : 关闭评论
    *
-   * 用 'self' 需要在 EdgeOne 控制台把 KV 命名空间绑定为 `comments_kv`，
-   * 点赞会复用同一个命名空间（绑定 `likes_kv` 可单独分开）。
+   * 用 'self' 需要在 EdgeOne 控制台环境变量里配好 `GITHUB_TOKEN`
+   * （Fine-grained PAT，只勾 Issues: Read and write），详见 README「评论与点赞」。
    */
   comments: {
     mode: 'self',
@@ -84,15 +84,13 @@ export const SITE = {
   },
   /**
    * 点赞开关
-   * - 'api'  : 调用自建 EdgeOne 边缘函数 /api/likes，赞数存在 KV 里，全站可见（推荐）
+   * - 'api'  : 调用自建 EdgeOne 边缘函数 /api/likes，赞数存在 GitHub Issue 里，全站可见（推荐）
    * - 'none' : 不显示点赞按钮
    *
-   * 用 'api' 时需要在 EdgeOne 控制台绑定一个 KV 命名空间。
-   * 点赞会优先用名为 `likes_kv` 的绑定；没绑就自动复用评论的 `comments_kv`，
-   * 所以**只要评论能跑，点赞不用额外配置**。
+   * 用 'api' 与评论共用同一套配置（GITHUB_TOKEN / GITHUB_REPO），
+   * 赞数写在同一个 Issue 的正文里，**不需要任何额外配置**。
    *
-   * 注意：边缘函数只在 EdgeOne 运行时存在。本地 `npm run dev` 下
-   * /api/likes 是 404，点赞按钮会自动隐藏（不会显示一个点了没反应的按钮）。
+   * 本地 `npm run dev` 由 scripts/dev-api.mjs 在内存里模拟 /api/likes。
    * 逻辑自测：npm run test:fn
    */
   likes: {

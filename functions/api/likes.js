@@ -1,33 +1,27 @@
 /**
- * 自建点赞 API —— EdgeOne Pages 边缘函数（Edge Function）。
+ * 点赞 API —— EdgeOne Pages 边缘函数（Pages Functions）
  *
- * 部署方式：EdgeOne Pages 会自动识别项目根目录下的 `functions/` 目录，
- * 文件名即路由：functions/api/likes.js  ->  /api/likes
+ * 路由：functions/api/likes.js -> /api/likes
  *
- * 依赖 KV：
- *   优先使用绑定名为 `likes_kv` 的 KV 命名空间；
- *   如果没绑，会自动回退到评论用的 `comments_kv`（键前缀不同，互不干扰）。
- *   也就是说——**只要评论能跑，点赞就能跑，不需要额外配置**。
- *   想给点赞单独用一个命名空间：在控制台绑定为 likes_kv 即可。
+ * 数据存储：**GitHub Issues**（与评论共用同一批 Issue，不再依赖 EdgeOne KV）
+ *   - 每篇文章对应一个 Issue，标题固定为 `comment:<slug>`
+ *   - 赞数与「赞过的访客」存在 Issue 正文的注释块里：
+ *       <!-- blog-likes {"count":12,"v":["访客uuid", ...]} -->
+ *   - Issue 正文其余内容保持不动，只替换这个注释块
  *
- * 接口约定：
+ * 环境变量与 comments.js 相同：GITHUB_TOKEN / GITHUB_REPO / GITHUB_API_BASE。
+ *
+ * 接口约定（与改造前完全一致，前端不需要改动）：
  *   GET  /api/likes?slug=a&slug=b&visitor=<id>
  *        -> { likes: { a: { count, liked }, b: { count, liked } } }
  *        可一次问多个（最多 50 个），说说列表页一次拉全部，避免 N 个请求。
- *        带 visitor 时才会算 liked；不带则 liked 恒为 false。
  *
  *   POST /api/likes
  *        body: { slug, visitor, action: 'like' | 'unlike' }
  *        -> { slug, count, liked }
  *
- * 存储结构（KV）：
- *   like:<slug>                  -> 数字字符串，该内容的赞数
- *   like:<slug>:v:<visitor>      -> '1'，标记这个访客赞过（用来防重复）
- *
- * ⚠️ 关于计数精度：KV 没有原子自增，这里是「读 → 改 → 写」。
- *    极端并发下（同一瞬间多人点同一条）可能少记 1～2 个赞。
- *    个人博客的量级完全够用；要绝对精确得改成「一赞一键 + 前缀统计」，
- *    那样每次读取都要 list，更慢也更贵，不划算。
+ * 关于计数精度：GitHub Issue 正文更新是「读 → 改 → 写」，
+ * 同一瞬间多人点同一条仍可能少记 1～2 个赞。个人博客的量级完全够用。
  */
 
 const MAX_SLUG = 120;
@@ -35,38 +29,117 @@ const MAX_SLUG = 120;
 const MAX_SLUGS_PER_QUERY = 50;
 /** 访客标识长度上限 */
 const MAX_VISITOR = 64;
-/** 限流窗口长度（毫秒） */
-const RATE_WINDOW_MS = 60_000;
-/** 单个 IP 在一个窗口内允许的最大写入次数 */
-const RATE_MAX_WRITES = 30;
+/** 正文里最多记多少个访客（Issue 正文上限 65536 字符） */
+const MAX_VISITORS = 500;
 
-/**
- * KV 绑定名，按顺序探测。
- * 想单独给点赞开一个命名空间：在控制台绑定为 likes_kv。
- */
-const KV_BINDINGS = ['likes_kv', 'comments_kv'];
+const ISSUE_PREFIX = 'comment:';
+const ISSUE_HINT = '此 Issue 由博客评论区自动创建，用于存放该文章的评论与点赞数据，请勿手动关闭或删除。';
 
-/** 取运行时注入的 KV；都没绑定则返回 undefined */
-function getKV() {
-  for (const name of KV_BINDINGS) {
+const DEFAULT_REPO = 'hhhhaq1/Boke_DeepSeek';
+const DEFAULT_API_BASE = 'https://api.github.com';
+
+/* ------------------------------------------------------------------ *
+ * 环境变量
+ * ------------------------------------------------------------------ */
+
+function envValue(names, context) {
+  for (const name of names) {
     try {
-      // eslint-disable-next-line no-undef
-      const kv = globalThis[name];
-      if (kv && typeof kv.get === 'function') return kv;
+      const v = context?.env?.[name];
+      if (typeof v === 'string' && v.trim()) return v.trim();
+    } catch {
+      /* 忽略 */
+    }
+    try {
+      const v = globalThis?.[name];
+      if (typeof v === 'string' && v.trim()) return v.trim();
+    } catch {
+      /* 忽略 */
+    }
+    try {
+      if (typeof process !== 'undefined' && process.env && process.env[name]) {
+        const s = String(process.env[name]).trim();
+        if (s) return s;
+      }
     } catch {
       /* 忽略 */
     }
   }
+  return '';
+}
+
+function readConfig(context) {
+  const token = envValue(['GITHUB_TOKEN', 'GH_TOKEN'], context);
+  const repo = envValue(['GITHUB_REPO', 'GH_REPO'], context) || DEFAULT_REPO;
+  const apiBase = (envValue(['GITHUB_API_BASE', 'GH_API_BASE'], context) || DEFAULT_API_BASE).replace(/\/+$/, '');
+  if (!token) {
+    return {
+      error:
+        '点赞未配置：请在 EdgeOne Pages 控制台 → 项目设置 → 环境变量中添加 GITHUB_TOKEN（Fine-grained PAT，勾选 Issues: Read and write），然后重新部署。',
+    };
+  }
+  if (!/^[^\s/]+\/[^\s/]+$/.test(repo)) {
+    return { error: 'GITHUB_REPO 格式不正确，应为 owner/repo。' };
+  }
+  return { token, repo, apiBase };
+}
+
+/* ------------------------------------------------------------------ *
+ * GitHub REST 客户端
+ * ------------------------------------------------------------------ */
+
+function timeoutSignal(ms) {
+  try {
+    if (typeof AbortSignal !== 'undefined' && typeof AbortSignal.timeout === 'function') {
+      return AbortSignal.timeout(ms);
+    }
+  } catch {
+    /* 忽略 */
+  }
   return undefined;
 }
 
-/** 清理控制字符并截断长度 */
-function sanitize(input, maxLength) {
-  if (typeof input !== 'string') return '';
-  return input
-    .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f]/g, '')
-    .trim()
-    .slice(0, maxLength);
+async function ghRequest(cfg, { method = 'GET', path, body }) {
+  const headers = {
+    accept: 'application/vnd.github+json',
+    authorization: `Bearer ${cfg.token}`,
+    'user-agent': 'jianhong-blog-likes/1.0',
+    'x-github-api-version': '2022-11-28',
+  };
+  if (body !== undefined) headers['content-type'] = 'application/json';
+
+  let res;
+  try {
+    res = await fetch(cfg.apiBase + path, {
+      method,
+      headers,
+      body: body === undefined ? undefined : JSON.stringify(body),
+      signal: timeoutSignal(10_000),
+    });
+  } catch (err) {
+    return {
+      ok: false,
+      status: 0,
+      data: null,
+      message: `无法连接 GitHub API（${(err && err.message) || '网络错误'}）`,
+    };
+  }
+
+  const text = await res.text().catch(() => '');
+  let data = null;
+  if (text) {
+    try {
+      data = JSON.parse(text);
+    } catch {
+      data = text;
+    }
+  }
+  return {
+    ok: res.ok,
+    status: res.status,
+    data,
+    message: (data && typeof data === 'object' && data.message) || '',
+  };
 }
 
 function json(body, status = 200, extraHeaders = {}) {
@@ -78,6 +151,41 @@ function json(body, status = 200, extraHeaders = {}) {
       ...extraHeaders,
     },
   });
+}
+
+function ghFailure(r) {
+  if (r.status === 0) {
+    return json({ error: `${r.message}。可稍后重试，或把 GITHUB_API_BASE 指向自建反代。` }, 503);
+  }
+  if (r.status === 401) {
+    return json({ error: 'GitHub 令牌无效或已过期，请重新生成 PAT 并更新 GITHUB_TOKEN。' }, 503);
+  }
+  if (r.status === 403) {
+    return json(
+      {
+        error:
+          'GitHub 拒绝访问：令牌权限不足（需要 Issues: Read and write）或已触发速率限制，请稍后再试。',
+      },
+      503
+    );
+  }
+  if (r.status === 404) {
+    return json({ error: '找不到 GitHub 仓库或 Issue，请检查 GITHUB_REPO 与令牌的仓库访问范围。' }, 503);
+  }
+  return json({ error: `GitHub 接口异常（HTTP ${r.status}）${r.message ? `：${r.message}` : ''}` }, 503);
+}
+
+/* ------------------------------------------------------------------ *
+ * 校验与 Issue 读写
+ * ------------------------------------------------------------------ */
+
+function sanitizeLine(input, maxLength) {
+  if (typeof input !== 'string') return '';
+  return input
+    .replace(/[\u0000-\u001f\u007f]/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, maxLength);
 }
 
 /** 允许字母、数字、-、_、/ 以及中日韩字符 */
@@ -94,100 +202,84 @@ function isValidVisitor(visitor) {
   return visitor.length >= 8 && /^[A-Za-z0-9_-]+$/.test(visitor);
 }
 
-const countKey = (slug) => `like:${slug}`;
-const visitorKey = (slug, visitor) => `like:${slug}:v:${visitor}`;
+const LIKES_RE = /<!--\s*blog-likes\s*(\{[\s\S]*?\})\s*-->/;
 
-/** 读赞数；键不存在或值损坏都当 0 */
-async function readCount(kv, slug) {
-  const raw = await kv.get(countKey(slug), 'text');
-  const n = Number.parseInt(raw ?? '', 10);
-  return Number.isFinite(n) && n > 0 ? n : 0;
-}
-
-/**
- * 判断访客是否赞过。
- * 值写空字符串表示「已取消」，所以空值一律当没赞过——
- * 这样即使运行时没有 delete，取消赞也能正常工作。
- */
-async function hasLiked(kv, slug, visitor) {
-  if (!visitor) return false;
-  const raw = await kv.get(visitorKey(slug, visitor), 'text');
-  return Boolean(raw);
-}
-
-/** 清除访客标记；有 delete 就用，没有就写空串 */
-async function clearVisitor(kv, slug, visitor) {
-  const key = visitorKey(slug, visitor);
-  if (typeof kv.delete === 'function') {
-    await kv.delete(key);
-    return;
+/** 从 Issue 正文解析赞数与访客列表 */
+function readLikes(body) {
+  const text = typeof body === 'string' ? body : '';
+  const m = text.match(LIKES_RE);
+  if (!m) return { count: 0, v: [] };
+  try {
+    const d = JSON.parse(m[1]);
+    const v = Array.isArray(d.v) ? d.v.filter((x) => typeof x === 'string') : [];
+    const n = Number(d.count);
+    return { count: Number.isFinite(n) && n >= 0 ? n : v.length, v };
+  } catch {
+    return { count: 0, v: [] };
   }
-  await kv.put(key, '');
 }
 
-/** 取客户端 IP，用于限流 */
-function clientIp(request) {
-  return (
-    request.headers.get('eo-connecting-ip') ||
-    request.headers.get('x-forwarded-for')?.split(',')[0]?.trim() ||
-    'unknown'
-  );
+/** 用新的赞数替换 Issue 正文里的注释块，其余内容原样保留 */
+function writeLikes(body, likes) {
+  const text = typeof body === 'string' ? body : '';
+  const cleaned = text.replace(LIKES_RE, '').trim();
+  const hint = cleaned || ISSUE_HINT;
+  const block = `<!-- blog-likes ${JSON.stringify({ count: likes.count, v: likes.v })} -->`;
+  return `${hint}\n\n${block}\n`;
 }
 
-/**
- * 读某个 IP 在当前窗口内的写入次数。
- *
- * 为什么按「次数」而不是「最小间隔」：如果用最小间隔，用户点完赞马上取消
- * 就会被挡住——那是正常操作，不是刷。按次数则允许快速来回切，只挡住洪水。
- *
- * 存储格式：`<次数>:<窗口起点时间戳>`
- * 返回的 commit() 在真正发生写入后调用，累加计数。
- */
-async function readWindow(kv, ip) {
-  const key = `rl:like:${ip}`;
-  const now = Date.now();
-  let n = 0;
-  let start = now;
+function issueBody() {
+  return `${ISSUE_HINT}\n\n<!-- blog-likes ${JSON.stringify({ count: 0, v: [] })} -->\n`;
+}
 
-  const raw = await kv.get(key, 'text');
-  if (raw) {
-    const [prevN, prevT] = raw.split(':');
-    const t = Number.parseInt(prevT ?? '', 10);
-    // 窗口过期就重新计数
-    if (Number.isFinite(t) && now - t < RATE_WINDOW_MS) {
-      const parsed = Number.parseInt(prevN ?? '', 10);
-      n = Number.isFinite(parsed) && parsed > 0 ? parsed : 0;
-      start = t;
-    }
+/** 列出仓库里的全部 Issue（不含 PR） */
+async function listIssues(cfg) {
+  const all = [];
+  for (let page = 1; page <= 5; page += 1) {
+    const r = await ghRequest(cfg, {
+      path: `/repos/${cfg.repo}/issues?state=all&per_page=100&page=${page}&sort=created&direction=desc`,
+    });
+    if (!r.ok) return { error: r };
+    const items = Array.isArray(r.data) ? r.data.filter((i) => !i.pull_request) : [];
+    all.push(...items);
+    if (items.length < 100) break;
   }
-
-  return {
-    blocked: n >= RATE_MAX_WRITES,
-    commit: () => kv.put(key, `${n + 1}:${start}`),
-  };
+  return { issues: all };
 }
+
+async function findIssue(cfg, slug, preloaded) {
+  const list = preloaded ?? (await listIssues(cfg));
+  if (list.error) return { error: list.error };
+  return { issue: list.issues.find((i) => i.title === ISSUE_PREFIX + slug) || null };
+}
+
+async function createIssue(cfg, slug) {
+  const r = await ghRequest(cfg, {
+    method: 'POST',
+    path: `/repos/${cfg.repo}/issues`,
+    body: { title: ISSUE_PREFIX + slug, body: issueBody() },
+  });
+  if (!r.ok) return { error: r };
+  return { issue: r.data };
+}
+
+/* ------------------------------------------------------------------ *
+ * 入口
+ * ------------------------------------------------------------------ */
 
 export async function onRequest(context) {
   const { request } = context;
-  const kv = getKV();
 
-  if (!kv) {
-    return json(
-      {
-        error:
-          'KV 未绑定：请在 EdgeOne Pages 控制台为本项目绑定 KV 命名空间，变量名设为 likes_kv（或复用评论的 comments_kv）。',
-      },
-      503
-    );
-  }
+  const cfg = readConfig(context);
+  if (cfg.error) return json({ error: cfg.error }, 503);
 
   const url = new URL(request.url);
 
-  // ---------- 读取赞数（支持批量） ----------
+  // ---------- 读取赞数（支持批量，只用一次 Issue 列表请求） ----------
   if (request.method === 'GET') {
     const slugs = url.searchParams
       .getAll('slug')
-      .map((s) => sanitize(s, MAX_SLUG))
+      .map((s) => sanitizeLine(s, MAX_SLUG))
       .filter((s) => s.length > 0);
 
     if (slugs.length === 0) return json({ error: 'slug 参数缺失' }, 400);
@@ -197,19 +289,23 @@ export async function onRequest(context) {
     const bad = slugs.find((s) => !isValidSlug(s));
     if (bad) return json({ error: `slug 非法：${bad}` }, 400);
 
-    const visitor = sanitize(url.searchParams.get('visitor'), MAX_VISITOR);
+    const visitor = sanitizeLine(url.searchParams.get('visitor'), MAX_VISITOR);
 
-    const entries = await Promise.all(
-      slugs.map(async (slug) => {
-        const [count, liked] = await Promise.all([
-          readCount(kv, slug),
-          hasLiked(kv, slug, visitor),
-        ]);
-        return [slug, { count, liked }];
-      })
-    );
+    const list = await listIssues(cfg);
+    if (list.error) return ghFailure(list.error);
 
-    return json({ likes: Object.fromEntries(entries) });
+    const result = {};
+    for (const slug of slugs) {
+      const issue = list.issues.find((i) => i.title === ISSUE_PREFIX + slug);
+      // 没有 Issue 说明还没人赞过，不必创建
+      const likes = issue ? readLikes(issue.body) : { count: 0, v: [] };
+      result[slug] = {
+        count: likes.count,
+        liked: visitor ? likes.v.includes(visitor) : false,
+      };
+    }
+
+    return json({ likes: result });
   }
 
   // ---------- 点赞 / 取消 ----------
@@ -232,41 +328,54 @@ export async function onRequest(context) {
     } catch {
       return json({ error: '请求体不是合法 JSON' }, 400);
     }
-    if (!payload || typeof payload !== 'object') {
+    if (!payload || typeof payload !== 'object' || Array.isArray(payload)) {
       return json({ error: '请求体格式不正确' }, 400);
     }
 
-    const slug = sanitize(payload.slug, MAX_SLUG);
-    const visitor = sanitize(payload.visitor, MAX_VISITOR);
+    const slug = sanitizeLine(payload.slug, MAX_SLUG);
+    const visitor = sanitizeLine(payload.visitor, MAX_VISITOR);
     const action = payload.action === 'unlike' ? 'unlike' : 'like';
 
     if (!isValidSlug(slug)) return json({ error: '内容标识非法' }, 400);
     if (!isValidVisitor(visitor)) return json({ error: '访客标识非法' }, 400);
 
-    const liked = await hasLiked(kv, slug, visitor);
-    let count = await readCount(kv, slug);
+    let { error, issue } = await findIssue(cfg, slug);
+    if (error) return ghFailure(error);
 
-    // 幂等：状态本来就是这个值，直接返回，既不写 KV 也不消耗限流额度
+    // 第一次点赞时还没有 Issue，顺手建一个（正文里带着 0）
+    if (!issue) {
+      const created = await createIssue(cfg, slug);
+      if (created.error) return ghFailure(created.error);
+      issue = created.issue;
+    }
+
+    const likes = readLikes(issue.body);
+    const liked = likes.v.includes(visitor);
+
+    // 幂等：状态本来就是这个值，直接返回，不写 GitHub
     const willChange = action === 'like' ? !liked : liked;
-    if (!willChange) return json({ slug, count, liked });
-
-    // 真正要改数据了，才计入限流
-    const window = await readWindow(kv, clientIp(request));
-    if (window.blocked) {
-      return json({ error: '操作过于频繁，请稍后再试' }, 429);
+    if (!willChange) {
+      return json({ slug, count: likes.count, liked });
     }
 
     if (action === 'like') {
-      await kv.put(visitorKey(slug, visitor), '1');
-      count += 1;
+      likes.v.push(visitor);
+      likes.count += 1;
+      // 只留最近的 500 个访客，防止正文无限变长（count 不跟着减）
+      if (likes.v.length > MAX_VISITORS) likes.v = likes.v.slice(-MAX_VISITORS);
     } else {
-      await clearVisitor(kv, slug, visitor);
-      count = Math.max(0, count - 1);
+      likes.v = likes.v.filter((v) => v !== visitor);
+      likes.count = Math.max(0, likes.count - 1);
     }
-    await kv.put(countKey(slug), String(count));
-    await window.commit();
 
-    return json({ slug, count, liked: action === 'like' });
+    const patch = await ghRequest(cfg, {
+      method: 'PATCH',
+      path: `/repos/${cfg.repo}/issues/${issue.number}`,
+      body: { body: writeLikes(issue.body, likes) },
+    });
+    if (!patch.ok) return ghFailure(patch);
+
+    return json({ slug, count: likes.count, liked: action === 'like' });
   }
 
   return json({ error: 'Method Not Allowed' }, 405, { allow: 'GET, POST' });
