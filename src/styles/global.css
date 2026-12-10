@@ -761,6 +761,10 @@ html.is-theme-switching .mode-toggle__knob {
   border-radius: 2px;
   background: var(--accent);
 }
+/* 标题前缀换成图标时不再画竖条（首页三块标题走这条路） */
+.section-head__title:has(.section-head__icon)::before {
+  display: none;
+}
 .section-head__more {
   font-size: 0.8125rem;
   color: var(--text-soft);

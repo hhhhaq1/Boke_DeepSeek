@@ -34,7 +34,17 @@ check(
   '首页有通往文章/说说的入口',
   home.html.includes('href="/posts/') || home.html.includes('/notes/')
 );
-check('首页有右侧信息栏', home.html.includes('home-side') && home.html.includes('关于我'));
+// 首页结构：说说（含热力图）→ 文章 → 下班后清单，自上而下三块，不再放侧栏「关于我」
+check('首页有说说热力图', home.html.includes('heat__grid') && home.html.includes('说说热力图'));
+check('首页有下班后清单', home.html.includes('after-card') && home.html.includes('下班后清单'));
+check('首页不放「关于我」侧栏', !home.html.includes('home-side'));
+const homeBlocks = ['heat__grid', 'post-card__cover', 'after-card'].map((k) =>
+  home.html.indexOf(k)
+);
+check(
+  '首页顺序：说说热力图 → 文章 → 下班后清单',
+  homeBlocks.every((i, idx) => i > 0 && (idx === 0 || i > homeBlocks[idx - 1]))
+);
 check('首页卡片有封面', home.html.includes('post-card__cover') && home.html.includes('--cover-from'));
 // 卡片上还会挂 .reveal 之类的行为类，所以用前缀匹配而不是全等
 check(
