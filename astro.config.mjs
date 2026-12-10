@@ -12,11 +12,10 @@ import { devApiMock } from './scripts/dev-api.mjs';
  *   1. 环境变量 SITE_URL（在 EdgeOne 控制台或 .env 里配置，无需改代码）
  *   2. 下面的 SITE 常量
  *
- * 你还没有域名时：保持现状即可，先用 EdgeOne 分配的临时域名访问。
- * 域名备案通过后：把 SITE 改成正式域名（必须带 https://），或在
- * EdgeOne 控制台加一个 SITE_URL 环境变量，然后重新部署。
+ * 当前线上域名：https://www.topduh.top（EdgeOne 免费证书已覆盖 www 子域）。
+ * 换域名时改这里的常量，或在 EdgeOne 控制台加 SITE_URL 环境变量后重新部署。
  */
-const SITE = process.env.SITE_URL || 'https://example.com';
+const SITE = process.env.SITE_URL || 'https://www.topduh.top';
 
 export default defineConfig({
   site: SITE,
