@@ -12,7 +12,6 @@
  * 真正起防护作用的是后端（functions/api/comments.js）——
  * 任何客户端校验都能被绕过，不能作为唯一防线。
  */
-
 export interface Comment {
   id: string;
   slug: string;
@@ -128,9 +127,9 @@ function init(): void {
       status?.remove();
       if (form) form.hidden = false;
     } catch (err) {
-      // 后端未部署 / KV 未绑定时的兜底提示
+      // 后端未部署 / 环境变量缺失时的兜底提示
       setStatus(
-        `评论加载失败：${(err as Error).message}。请确认已部署 /api/comments 并绑定 KV 命名空间（详见 README）。`
+        `评论加载失败：${(err as Error).message}。请确认已部署 /api/comments，并在 EdgeOne 控制台配好 GITHUB_TOKEN（Issues: Read and write），详见 README。`
       );
     }
   }

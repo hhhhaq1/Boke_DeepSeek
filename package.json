@@ -12,7 +12,7 @@
     "studio": "node scripts/studio.mjs",
     "check": "astro check",
     "verify": "node scripts/verify-all.mjs",
-    "test:fn": "node scripts/test-comments-fn.mjs && node scripts/test-likes-fn.mjs && node scripts/test-ratelimit.mjs"
+    "test:fn": "node scripts/test-github-backend.mjs"
   },
   "dependencies": {
     "@astrojs/rss": "^4.0.19",

@@ -1,3 +1,6 @@
+// ⚠️ 已停用：本脚本依赖旧内容 slug 与内存 KV，当前项目内容与存储都已变化。
+// 点赞后端逻辑请用 node scripts/test-github-backend.mjs 验证。
+//
 // 点赞功能的端到端验证 + 截图。
 //
 // 边缘函数只在 EdgeOne 运行时存在，本地 astro dev 下 /api/likes 是 404，

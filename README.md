@@ -13,7 +13,7 @@
 - [本地开发](#本地开发)
 - [写一篇新文章](#写一篇新文章)
 - [个性化配置](#个性化配置)
-- [评论系统](#评论系统)
+- [评论与点赞](#评论与点赞)
 - [部署到 EdgeOne Pages](#部署到-edgeone-pages)
 - [绑定已备案域名](#绑定已备案域名)
 - [日常更新流程](#日常更新流程)
@@ -234,19 +234,75 @@ const SITE = process.env.SITE_URL || 'https://your-domain.com';
 > 还没有域名时保持默认（`https://example.com`）也能正常部署，
 > 只是 SEO 元信息里的地址不是你的正式域名。等域名就绪再设置即可。
 
-## 评论系统
+## 评论与点赞
 
-支持两种方案，通过 `src/config.ts` 里的一个字段切换：
+当前使用 `mode: 'self'`：评论和点赞都跑在 **EdgeOne Pages 边缘函数**上，
+数据存在 **GitHub 仓库的 Issue** 里，**不依赖 EdgeOne KV**
+（KV 属于定向邀请能力，免费版基本申请不下来）。
 
 ```ts
-comments: {
-  mode: 'giscus',   // 'giscus' | 'self' | 'none'
-}
+comments: { mode: 'self' }   // 'self' | 'giscus' | 'none'
 ```
 
-### 方案 A：Giscus（默认，零后端）
+读者只访问本站的 `/api/comments`、`/api/likes`，GitHub 的读写由边缘函数在服务端完成，
+所以**读者不需要 GitHub 账号**，访问速度也不受 github.com 网络影响。
 
-评论存在 **GitHub Discussions**，无需任何后端或数据库。
+### 工作原理
+
+| 内容 | 存在哪 |
+| --- | --- |
+| 每篇文章 | 仓库里一个 Issue，标题固定为 `comment:<文章 id>` |
+| 文章评论 | 该 Issue 下的一条条 comment |
+| 点赞数 | 该 Issue 正文里的 `<!-- blog-likes {...} -->` 注释块 |
+
+打开 GitHub 上对应的 Issue 就能看到这篇文章的全部评论；**删掉某条评论，站内也就删掉了**。
+
+### 配置（三步）
+
+1. **生成令牌**：GitHub → Settings → Developer settings → Fine-grained personal access tokens → Generate new token
+   - Repository access：Only select repositories，选中 `Boke_DeepSeek`
+   - Permissions：只勾 **Issues: Read and write**
+   - 有效期按需选择，**到期后要重新生成并更新环境变量**，否则评论会突然 503
+
+2. **填环境变量**：EdgeOne Pages 控制台 → 你的项目 → 项目设置 → 环境变量
+
+   | 变量 | 必填 | 说明 |
+   | --- | --- | --- |
+   | `GITHUB_TOKEN` | ✅ | 上一步生成的 PAT（保密，不要写进代码或仓库） |
+   | `GITHUB_REPO` | | 默认 `hhhhaq1/Boke_DeepSeek`，格式 `owner/repo` |
+   | `GITHUB_API_BASE` | | 默认 `https://api.github.com`；边缘节点访问 GitHub 受限时改成自建反代地址 |
+
+3. **重新部署**：打开任意文章，评论区正常加载即成功。
+
+> 本地 `npm run dev` 不访问 GitHub：`scripts/dev-api.mjs` 会接管 `/api/*`，
+> 用内存数据模拟（落在 `.local/dev-api.json`），不配令牌也能调试。
+
+### 已内置的防护
+
+| 防护 | 说明 |
+| --- | --- |
+| 长度限制 | 昵称 ≤ 40 字，内容 ≤ 2000 字 |
+| 控制字符清理 | 移除不可见字符，防止绕过 |
+| 同源校验 | 拒绝来自其他站点的提交（403） |
+| 蜜罐字段 | 隐藏的 `website` 字段被填写即判定为机器人 |
+| 同昵称间隔 | 同一昵称 15 秒内只能发一条（429） |
+| 重复内容 | 同一昵称 1 小时内发相同内容会被拒绝 |
+| 广告过滤 | 链接数量、短链占比、敏感词 |
+| 容量上限 | 单篇 500 条评论，超出后拒绝新评论 |
+
+> 这些能挡住绝大多数脚本刷评论，但**挡不住人工灌水**。
+> 被盯上时最简单的处理：到 GitHub 删掉那条评论，或直接 Lock 该 Issue。
+
+### 关闭评论 / 点赞
+
+```ts
+comments: { mode: 'none' }   // 关闭评论
+likes: { mode: 'none' }      // 关闭点赞
+```
+
+### 可选：换成 Giscus（零后端）
+
+评论存在 **GitHub Discussions**，不需要任何后端或数据库。
 
 1. 在 GitHub 建一个 **public** 仓库，并开启 Discussions 功能
 2. 安装 [giscus App](https://github.com/apps/giscus) 到该仓库
@@ -270,65 +326,8 @@ comments: {
 未填写时，文章页会显示一段**明确的配置提示**，而不是空白或报错。
 
 **优点**：零维护、自带反垃圾（需 GitHub 登录）、数据在你自己仓库。
-**注意**：读者需要 GitHub 账号，且国内访问 github.com 的稳定性一般。
-
-### 方案 B：自建边缘函数 + KV（国内访问快、无登录门槛）
-
-评论存在 EdgeOne 的 KV 存储里，通过边缘函数提供 API。
-
-#### 1. 切换到 self 模式
-
-```ts
-comments: { mode: 'self' }
-```
-
-#### 2. 开通 KV 并创建命名空间
-
-在 EdgeOne Pages 控制台进入 **存储 → KV**：
-
-1. 点击「立即申请」开通 KV 账号（免费版 1GB）
-2. 创建一个命名空间，例如 `blog-comments`
-
-#### 3. 把命名空间绑定到项目
-
-在项目详情页找到 **KV 存储 → 绑定命名空间**，选择刚创建的命名空间。
-
-> ⚠️ **绑定时填写的「变量名」必须是 `comments_kv`**（与 `functions/api/comments.js` 里的 `KV_BINDING` 保持一致）。
-> 如果你用了别的名字，请同步修改该文件里的 `KV_BINDING` 常量。
-
-#### 4. 部署
-
-提交代码后 EdgeOne 会自动部署，`functions/api/comments.js` 会被识别为边缘函数，路由为 `/api/comments`。
-
-> 本地 `npm run dev` 时边缘函数**不会运行**，评论区会提示「评论加载失败」，这是正常的。
-> 前端逻辑可用 `npm run test:fn` 单独验证（用内存 KV 模拟运行时）。
-
-#### 已内置的基础防护
-
-| 防护 | 说明 |
-| --- | --- |
-| 长度限制 | 昵称 ≤ 40 字，内容 ≤ 2000 字（超出截断） |
-| 控制字符清理 | 移除不可见字符，防止绕过 |
-| 同源校验 | 拒绝来自其他站点的提交（403） |
-| 蜜罐字段 | 隐藏的 `website` 字段被填写即判定为机器人 |
-| 频率限制 | 同一 IP 15 秒内只能提交一次（429） |
-
-> 这些能挡住绝大多数脚本刷评论，但**挡不住人工灌水**。若被盯上，最省事的做法是先切回 `mode: 'giscus'`。
-
-#### 数据存储结构
-
-```
-c:<slug>   -> [{ id, author, content, createdAt }, ...]   每篇文章的评论数组
-rl:<ip>    -> 上次提交时间戳                                用于频率限制
-```
-
-单篇文章最多保留 500 条评论，防止 KV 单值过大。
-
-### 方案 C：关闭评论
-
-```ts
-comments: { mode: 'none' }
-```
+**注意**：读者需要 GitHub 账号，且国内访问 github.com 的稳定性一般；
+只想让评论和点赞立刻可用，保持现在的 `'self'` 就行。
 
 ## 部署到 EdgeOne Pages
 
@@ -411,7 +410,8 @@ git push
 ├── pnpm-workspace.yaml        # pnpm 的构建脚本放行配置（esbuild / sharp）
 ├── functions/
 │   └── api/
-│       └── comments.js        # 自建评论 API（EdgeOne 边缘函数）
+│       ├── comments.js        # 评论 API（数据存 GitHub Issues）
+│       └── likes.js           # 点赞 API（赞数存在同一个 Issue 正文里）
 ├── public/                    # 静态资源，原样复制到产物根目录
 │   ├── favicon.svg
 │   └── og-default.svg
@@ -463,8 +463,17 @@ git push
 
 ### 本地开发时评论区报错 / 一直显示「正在加载评论…」
 
-使用 `mode: 'self'` 时，边缘函数**只在 EdgeOne 运行时执行**，本地 `astro dev` 不存在 `/api/comments`，属于正常现象。
-部署后即可正常工作。前端逻辑可用 `npm run test:fn` 验证。
+本地 `npm run dev` 会由 `scripts/dev-api.mjs` 接管 `/api/*`，用内存数据模拟，**不需要令牌也能正常评论和点赞**（数据写在 `.local/dev-api.json`，已 gitignore）。
+
+若**线上**出现「评论加载失败」，按顺序查三处：
+
+1. EdgeOne 控制台的环境变量里 `GITHUB_TOKEN` 是否填了、是否已重新部署
+2. PAT 是否过期、是否勾了 `Issues: Read and write`、仓库访问范围是否包含本仓库
+3. 边缘节点能否访问 `api.github.com`（访问不了就配 `GITHUB_API_BASE` 指向自建反代）
+
+### 部署后评论能读不能写 / 报 503
+
+多半是令牌权限不对：回到 GitHub 重新生成 fine-grained PAT，只勾 `Issues: Read and write`，更新环境变量后重新部署。函数返回的错误信息里会直接写原因。
 
 ### 构建报 `ERR_PNPM_IGNORED_BUILDS`（esbuild / sharp）
 
@@ -488,7 +497,8 @@ allowBuilds:
 
 ### 想换评论方案要改哪些地方？
 
-只改 `src/config.ts` 里的 `comments.mode` 一个字段，然后重新构建。两种实现都已就绪。
+只改 `src/config.ts` 里的 `comments.mode` / `likes.mode` 一个字段，然后重新构建。
+`'self'`（GitHub Issues，当前使用）、`'giscus'`、`'none'` 三种都已就绪。
 
 ---
 
