@@ -5,7 +5,7 @@
  */
 import BaseLayout from '../layouts/BaseLayout.astro';
 import NoteCard from '../components/NoteCard.astro';
-import { EFFECTS } from '../config';
+import { EFFECTS, TEXT } from '../config';
 import { getSortedNotes, groupNotesByMonth, collectNoteCategories } from '../utils/notes';
 
 const notes = await getSortedNotes();
@@ -17,12 +17,12 @@ const showFilter = EFFECTS.noteCategoryFilter && categories.length > 1;
 ---
 
 <BaseLayout
-  title="说说"
-  description="随手记下的片段：几句话，几张图。"
+  title={TEXT.notes.title}
+  description={TEXT.notes.sub}
 >
   <header class="page-header">
-    <h1>说说</h1>
-    <p>随手记下的片段——几句话，几张图。比文章轻，比朋友圈久。</p>
+    <h1>{TEXT.notes.title}</h1>
+    <p>{TEXT.notes.sub}</p>
 
     {
       notes.length > 0 && (

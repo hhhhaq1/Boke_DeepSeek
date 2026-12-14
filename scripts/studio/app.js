@@ -649,6 +649,7 @@ async function refreshList() {
 
   updateGitPill(data.git);
   if ($('overlay').classList.contains('is-open')) renderLibrary();
+  if (state.view === 'overview') renderOverview();
 }
 
 function updateGitPill(git) {
@@ -1724,6 +1725,729 @@ function bind() {
   });
 }
 
+/* ================================================================== */
+/* 后台外壳：视图切换 / 概览 / 页面文案 / 图片 / 评论                    */
+/* ================================================================== */
+
+const VIEW_TITLE = {
+  overview: '概览',
+  compose: '写内容',
+  text: '页面文案',
+  images: '图片',
+  comments: '评论管理',
+};
+
+const TEXT_SECTIONS = [
+  {
+    key: 'site',
+    label: '基本信息',
+    hint: '首页与全站',
+    fields: [
+      { k: 'title', label: '站点名', hint: '页头左上角、RSS 标题', max: 60 },
+      { k: 'heading', label: '首页大标题', hint: '打字机效果打的就是这句', max: 40 },
+      { k: 'description', label: '首页副标题', hint: '首页那句说明', max: 80 },
+      { k: 'author', label: '作者署名', hint: '页脚版权', max: 20 },
+      { k: 'since', label: '版权起始年份', hint: '4 位数字', max: 4, type: 'number' },
+    ],
+  },
+  {
+    key: 'about',
+    label: '关于页',
+    hint: '/about',
+    fields: [
+      { k: 'bio', label: '自我介绍', hint: '关于页开场那句，空行分段', max: 400, type: 'area' },
+      { k: 'timelineTitle', label: '时间线标题', hint: '默认「这里发生过的事」', max: 30 },
+      { k: 'contactTitle', label: '联系标题', hint: '默认「找到我」', max: 20 },
+      { k: 'contactNote', label: '联系说明', hint: '邮箱那行上面的一句', max: 200, type: 'area' },
+      { k: 'quote', label: '结尾引用', hint: '关于页最后那个引用块', max: 80 },
+    ],
+  },
+  {
+    key: 'posts',
+    label: '文章页',
+    hint: '/posts',
+    fields: [
+      { k: 'title', label: '页面标题', max: 20 },
+      { k: 'sub', label: '页面说明', hint: '{n} 会替换成文章篇数', max: 80 },
+    ],
+  },
+  {
+    key: 'notes',
+    label: '说说页',
+    hint: '/notes',
+    fields: [
+      { k: 'title', label: '页面标题', max: 20 },
+      { k: 'sub', label: '页面说明', max: 120 },
+    ],
+  },
+  {
+    key: 'notFound',
+    label: '404 页',
+    hint: '/404',
+    fields: [{ k: 'desc', label: '说明文字', max: 120 }],
+  },
+];
+
+function setView(name, { silent = false } = {}) {
+  const view = name === 'compose' ? 'compose' : name;
+  state.view = view;
+
+  document.querySelectorAll('.view').forEach((v) => {
+    v.hidden = v.dataset.view !== view;
+  });
+
+  document.querySelectorAll('#nav .nav__item[data-view]').forEach((a) => {
+    const on =
+      a.dataset.view === view && (view !== 'compose' || !a.dataset.type || a.dataset.type === state.type);
+    a.classList.toggle('is-on', on);
+  });
+
+  $('viewTitle').textContent = VIEW_TITLE[view] || '';
+  document.querySelector('.tabs').hidden = view !== 'compose';
+  $('btnPreviewToggle').hidden = view !== 'compose';
+  $('btnNew').hidden = view !== 'compose';
+
+  if (!silent) history.replaceState(null, '', '#' + view);
+
+  if (view === 'overview') renderOverview();
+  if (view === 'text') openText();
+  if (view === 'images') openImages();
+  if (view === 'comments') openComments();
+}
+
+async function publishNow(message) {
+  status('正在提交并推送…', 'busy');
+  const res = await postJSON('/api/publish', { message });
+  status(res.step === 'noop' ? '没有需要提交的改动' : '已发布到仓库', res.ok ? 'ok' : 'err');
+  refreshGit();
+  return res;
+}
+
+/* ---------------- 概览 ---------------- */
+
+let overviewSeq = 0;
+
+async function renderOverview() {
+  const seq = ++overviewSeq;
+  if (!state.items || (state.items.note.length === 0 && state.items.post.length === 0)) {
+    try {
+      await refreshList();
+    } catch {
+      /* 读取失败就按空站展示 */
+    }
+    if (seq !== overviewSeq) return;
+  }
+
+  const notes = state.items.note || [];
+  const posts = state.items.post || [];
+  const ym = new Date().toISOString().slice(0, 7);
+  const monthNotes = notes.filter((n) => String(n.pubDate || '').startsWith(ym)).length;
+
+  let books = [];
+  let cmt = [];
+  let git = {};
+  try {
+    books = (await api('/api/books')).books || [];
+  } catch {
+    books = [];
+  }
+  try {
+    const info = await api('/api/token');
+    if (info.hasToken) cmt = (await api('/api/comments')).list || [];
+  } catch {
+    cmt = [];
+  }
+  try {
+    git = await api('/api/git');
+  } catch {
+    git = {};
+  }
+
+  const reading = books.filter((b) => b.status !== 'finished').length;
+  const pending = cmt.filter((c) => !c.hidden && !c.approved);
+  const last = (git.recent || [])[0];
+
+  $('ovSub').textContent = [
+    `${git.branch || 'main'} 分支`,
+    `${git.dirty || 0} 处未提交改动`,
+    last ? `上次提交 ${last.sha} · ${last.when}` : '还没有提交记录',
+  ].join(' · ');
+
+  $('ovStats').innerHTML = [
+    { label: '文章', value: posts.length, sub: posts[0] ? `最近 ${posts[0].pubDate.slice(0, 10)}` : '还没有文章' },
+    { label: '说说', value: notes.length, sub: `本月 ${monthNotes} 条` },
+    { label: '书架', value: books.length, sub: `在读 ${reading} · 读完 ${books.length - reading}` },
+    {
+      label: '评论',
+      value: cmt.length,
+      sub: cmt.length ? `待处理 ${pending.length} 条` : '到评论页同步',
+    },
+  ]
+    .map(
+      (s) => `<div class="stat"><em>${s.label}</em><b>${s.value}</b><span>${escapeHtml(s.sub)}</span></div>`
+    )
+    .join('');
+
+  $('ovCmtList').innerHTML = pending.length
+    ? pending
+        .slice(0, 4)
+        .map((c) => commentRow(c, { compact: true }))
+        .join('')
+    : '<p class="cmt-empty">没有待处理的评论。</p>';
+
+  $('ovBranch').textContent = git.branch || 'main';
+  $('ovCommits').innerHTML = (git.recent || []).length
+    ? git.recent
+        .map(
+          (c) =>
+            `<div class="list-row"><span>${escapeHtml(c.sha)}</span><b>${escapeHtml(c.subject)}</b><em>${escapeHtml(
+              c.when
+            )}</em></div>`
+        )
+        .join('')
+    : '<p class="cmt-empty">还没有提交记录。</p>';
+
+  $('ovQuick').innerHTML = [
+    ['写说说', '#compose', 'note'],
+    ['写文章', '#compose', 'post'],
+    ['加一本书', '#books', ''],
+    ['改页面文案', '#text', ''],
+    ['管评论', '#comments', ''],
+    ['传图片', '#images', ''],
+  ]
+    .map(
+      ([label, view, type]) =>
+        `<a href="${view}" data-view="${view.replace('#', '')}"${type ? ` data-type="${type}"` : ''}>✦ <b>${label}</b></a>`
+    )
+    .join('');
+
+  $('ovNotes').innerHTML = notes.length
+    ? notes
+        .slice(0, 4)
+        .map((n) => {
+          const main = String(n.summary || n.title || '').slice(0, 40) || n.filename;
+          const tag = n.draft ? '草稿' : n.category && n.category !== main ? n.category : '说说';
+          return `<div class="list-row"><span>${escapeHtml((n.pubDate || '').slice(5, 10))}</span><b>${escapeHtml(
+            main
+          )}</b><em>${escapeHtml(tag)}</em></div>`;
+        })
+        .join('')
+    : '<p class="cmt-empty">还没有说说。</p>';
+
+  $('ovStatus').innerHTML = [
+    ['分支', git.branch || '—'],
+    ['未提交', `${git.dirty || 0} 个文件`],
+    ['待推送', `${git.ahead || 0} 个提交`],
+    ['评论存储', 'GitHub Issues'],
+    ['书架', `${books.length} 本`],
+  ]
+    .map(([k, v]) => `<div><em>${k}</em><b>${escapeHtml(String(v))}</b></div>`)
+    .join('');
+}
+
+/* ---------------- 页面文案 ---------------- */
+
+async function openText() {
+  if (!state.text) {
+    try {
+      state.text = (await api('/api/sitetext')).text || {};
+    } catch (err) {
+      status(`读取文案失败：${err.message}`, 'err');
+      return;
+    }
+  }
+  renderText();
+}
+
+function renderText() {
+  const text = state.text || {};
+  $('textForm').innerHTML = TEXT_SECTIONS.map((sec) => {
+    const fields = sec.fields
+      .map((f) => {
+        const value = String((text[sec.key] || {})[f.k] ?? '');
+        const input =
+          f.type === 'area'
+            ? `<textarea class="tf-input tf-input--area" data-sec="${sec.key}" data-key="${f.k}" rows="3">${escapeHtml(
+                value
+              )}</textarea>`
+            : `<input class="tf-input${f.type === 'number' ? ' tf-input--small' : ''}" data-sec="${sec.key}" data-key="${
+                f.k
+              }" value="${escapeHtml(value)}" />`;
+        return `<div class="field"><label>${f.label}${f.hint ? `<em>${f.hint}</em>` : ''}</label><div>${input}</div></div>`;
+      })
+      .join('');
+    return `<div class="card"><div class="card__head"><h2>${sec.label}</h2><span>${sec.hint}</span></div>${fields}</div>`;
+  }).join('');
+}
+
+function collectText() {
+  const out = {};
+  document.querySelectorAll('.tf-input').forEach((el) => {
+    const sec = el.dataset.sec;
+    const key = el.dataset.key;
+    out[sec] = out[sec] || {};
+    out[sec][key] = el.value;
+  });
+  return out;
+}
+
+async function saveText(publish) {
+  try {
+    const res = await postJSON('/api/sitetext', { text: collectText() });
+    state.text = res.text;
+    renderText();
+    status(publish ? '文案已保存，正在发布…' : '文案已保存（还没发布到站点）', 'ok');
+    if (publish) {
+      await publishNow('后台：更新页面文案');
+    }
+  } catch (err) {
+    status(`保存失败：${err.message}`, 'err');
+  }
+}
+
+/* ---------------- 图片 ---------------- */
+
+async function openImages() {
+  try {
+    state.images = await api('/api/images');
+  } catch (err) {
+    status(`读取图片失败：${err.message}`, 'err');
+    return;
+  }
+  renderImages();
+}
+
+function imageCard(item, { label = '', targets = ['avatar', 'hero-day', 'hero-night'], deletable = true } = {}) {
+  const ops = [];
+  if (targets.includes('avatar')) ops.push(`<button class="linkbtn" type="button" data-img-set="avatar" data-url="${item.url}">设为头像</button>`);
+  if (targets.includes('hero-day')) ops.push(`<button class="linkbtn" type="button" data-img-set="hero-day" data-url="${item.url}">日间背景</button>`);
+  if (targets.includes('hero-night')) ops.push(`<button class="linkbtn" type="button" data-img-set="hero-night" data-url="${item.url}">夜间背景</button>`);
+  if (deletable) ops.push(`<button class="linkbtn linkbtn--danger" type="button" data-img-del="${item.url}">删除</button>`);
+
+  return `<div class="imgcard">
+    <div class="imgcard__thumb"><img src="${item.url}" alt="${escapeHtml(item.name)}" loading="lazy" /></div>
+    <div class="imgcard__meta">
+      <b>${escapeHtml(label || item.name)}</b>
+      <span>${kb(item.bytes)}</span>
+    </div>
+    <div class="imgcard__ops">${ops.join('')}</div>
+  </div>`;
+}
+
+function renderImages() {
+  const data = state.images || { groups: [], singles: [] };
+  const head = `<div class="card">
+      <div class="card__head"><h2>站点在用的图</h2><span>头像和首页底图各一张，点右边的按钮换掉</span></div>
+      <div class="img-grid">${(data.singles || [])
+        .map((s) => {
+          const isAvatar = s.url === '/head.jpg';
+          return imageCard(s, {
+            label: isAvatar ? '站点头像 head.jpg' : '日间底图 bg.jpg',
+            targets: isAvatar ? ['avatar'] : ['hero-day'],
+            deletable: false,
+          });
+        })
+        .join('')}</div>
+    </div>`;
+
+  const groups = (data.groups || [])
+    .map((g) => {
+      const targets = g.key === 'hero' ? ['hero-day', 'hero-night'] : ['avatar'];
+      return `<div class="card">
+        <div class="card__head">
+          <h2>${g.label}</h2>
+          <span>${g.items.length} 张 · <button class="linkbtn" type="button" data-img-up="${g.key}">上传一张</button></span>
+        </div>
+        <div class="img-grid">${
+          g.items.length
+            ? g.items.map((i) => imageCard(i, { targets })).join('')
+            : '<p class="cmt-empty">这个目录还是空的。</p>'
+        }</div>
+      </div>`;
+    })
+    .join('');
+
+  $('imgForm').innerHTML = head + groups;
+}
+
+async function uploadImage(file, group) {
+  const ext = 'webp';
+  let blob = file;
+  try {
+    blob = await compress(file, 2000, 0.86);
+  } catch {
+    /* 压缩失败就传原图 */
+  }
+  status('上传中…', 'busy');
+  const res = await api(`/api/images/upload?group=${encodeURIComponent(group)}&ext=${ext}`, {
+    method: 'POST',
+    headers: { 'content-type': blob.type || 'application/octet-stream' },
+    body: blob,
+  });
+  status('已上传', 'ok');
+  await openImages();
+  return res;
+}
+
+/* ---------------- 评论 ---------------- */
+
+function commentRow(c, { compact = false } = {}) {
+  const initial = String(c.author || '读').trim().slice(0, 1) || '读';
+  const badges = [];
+  if (c.hitWords && c.hitWords.length) badges.push(`<span class="badge badge--hot">命中「${escapeHtml(c.hitWords.join('、'))}」</span>`);
+  if (c.links) badges.push(`<span class="badge">含 ${c.links} 个链接</span>`);
+  if (c.long) badges.push(`<span class="badge">超长 ${c.content.length} 字</span>`);
+  if (c.hidden) badges.push('<span class="badge badge--warn">已隐藏</span>');
+  else if (c.approved) badges.push('<span class="badge badge--ok">已通过</span>');
+  else badges.push('<span class="badge">待处理</span>');
+
+  const ops = compact
+    ? `<button class="btn btn--sm" type="button" data-cmt-one="approve" data-id="${c.id}" data-issue="${c.issue}">通过</button>
+       <button class="btn btn--sm" type="button" data-cmt-one="hide" data-id="${c.id}" data-issue="${c.issue}">隐藏</button>
+       <button class="btn btn--sm btn--danger" type="button" data-cmt-one="delete" data-id="${c.id}" data-issue="${c.issue}">删除</button>`
+    : `<button class="btn btn--sm" type="button" data-cmt-one="${c.hidden ? 'restore' : 'approve'}" data-id="${c.id}" data-issue="${
+        c.issue
+      }">${c.hidden ? (c.canRestore ? '恢复显示' : '已隐藏') : c.approved ? '取消通过' : '通过'}</button>
+       ${c.hidden ? '' : `<button class="btn btn--sm" type="button" data-cmt-one="hide" data-id="${c.id}" data-issue="${c.issue}">隐藏</button>`}
+       <button class="btn btn--sm btn--danger" type="button" data-cmt-one="delete" data-id="${c.id}" data-issue="${
+         c.issue
+       }">删除</button>`;
+
+  return `<div class="cmt${compact ? ' cmt--compact' : ''}" data-cmt-row="${c.id}">
+    ${compact ? '' : `<label class="cmt__pick"><input type="checkbox" data-cmt-pick="${c.id}" /></label>`}
+    <span class="cmt__ava${compact ? ' cmt__ava--sm' : ''}">${escapeHtml(initial)}</span>
+    <div class="cmt__body">
+      <div class="cmt__top">
+        <b>${escapeHtml(c.author)}</b>
+        ${badges.join('')}
+        <a class="badge badge--tag" href="/blog/${escapeHtml(c.slug)}/" target="_blank" rel="noopener">${escapeHtml(
+          c.slug
+        )}</a>
+        <em class="cmt__time">${escapeHtml((c.createdAt || '').slice(0, 16).replace('T', ' '))}</em>
+      </div>
+      <p class="cmt__text">${escapeHtml(c.preview)}</p>
+    </div>
+    <div class="cmt__ops">${ops}</div>
+  </div>`;
+}
+
+function cmtFiltered() {
+  const c = state.cmt || { list: [], filter: 'all', q: '' };
+  return (c.list || []).filter((item) => {
+    if (c.filter === 'pending' && (item.hidden || item.approved)) return false;
+    if (c.filter === 'hidden' && !item.hidden) return false;
+    if (c.filter === 'approved' && !item.approved) return false;
+    if (c.filter === 'risk' && !(item.hitWords?.length || item.links)) return false;
+    if (c.q) {
+      const q = c.q.toLowerCase();
+      const hay = `${item.author} ${item.content} ${item.slug}`.toLowerCase();
+      if (!hay.includes(q)) return false;
+    }
+    return true;
+  });
+}
+
+function updateCmtCounters() {
+  const list = (state.cmt && state.cmt.list) || [];
+  const set = (id, n) => {
+    const el = $(id);
+    if (el) el.textContent = String(n);
+  };
+  set('cfAll', list.length);
+  set('cfPending', list.filter((c) => !c.hidden && !c.approved).length);
+  set('cfHidden', list.filter((c) => c.hidden).length);
+  set('cfApproved', list.filter((c) => c.approved && !c.hidden).length);
+  set('cfRisk', list.filter((c) => c.hitWords?.length || c.links).length);
+
+  const pending = list.filter((c) => !c.hidden && !c.approved).length;
+  const badge = $('navCmtBadge');
+  if (badge) {
+    badge.hidden = pending === 0;
+    badge.textContent = String(pending);
+  }
+  const sub = $('cmtSub');
+  if (sub) {
+    sub.textContent = list.length
+      ? `${list.length} 条评论 · ${pending} 条待处理 · 词库 ${(state.words?.words || []).length} 个词`
+      : '还没有评论，或还没配 Token';
+  }
+}
+
+function renderComments() {
+  const rows = cmtFiltered();
+  $('cmtList').innerHTML = rows.length
+    ? rows.map((c) => commentRow(c)).join('')
+    : '<p class="cmt-empty">这个筛选下没有评论。</p>';
+  $('cmtSel').textContent = String((state.cmt && state.cmt.sel ? state.cmt.sel.size : 0));
+}
+
+async function refreshComments({ quiet = false } = {}) {
+  if (!state.cmt) state.cmt = { list: [], filter: 'all', q: '', sel: new Set() };
+  const info = await api('/api/token');
+  const stateEl = $('cmtTokenState');
+  stateEl.textContent = info.hasToken ? `已配置${info.login ? ` · ${info.login}` : ''}` : '未配置';
+  $('cmtTokenCard').hidden = Boolean(info.hasToken);
+
+  if (!info.hasToken) {
+    state.cmt.list = [];
+    renderComments();
+    updateCmtCounters();
+    return;
+  }
+
+  if (!quiet) status('正在读取仓库里的评论…', 'busy');
+  try {
+    const res = await api('/api/comments');
+    state.cmt.list = res.list || [];
+    if (!quiet) status(`读到 ${state.cmt.list.length} 条评论`, 'ok');
+  } catch (err) {
+    state.cmt.list = [];
+    status(`读取评论失败：${err.message}`, 'err');
+  }
+  renderComments();
+  updateCmtCounters();
+}
+
+async function openComments() {
+  if (!state.cmt) state.cmt = { list: [], filter: 'all', q: '', sel: new Set() };
+  await openWords();
+  await refreshComments();
+}
+
+async function openWords() {
+  if (state.words) {
+    renderWords();
+    return;
+  }
+  try {
+    state.words = (await api('/api/commentfilter')).filter;
+  } catch {
+    state.words = { hideMarker: '【此评论已被站长隐藏】', words: [] };
+  }
+  renderWords();
+  updateCmtCounters();
+}
+
+function renderWords() {
+  const data = state.words || { words: [] };
+  const words = data.words || [];
+  $('wordsBox').innerHTML = `
+    <div class="wordrow">${
+      words.length
+        ? words
+            .map(
+              (w) =>
+                `<span class="word">${escapeHtml(w)}<i role="button" tabindex="0" data-word-del="${escapeHtml(w)}">✕</i></span>`
+            )
+            .join('')
+        : '<span class="hintline">还没有屏蔽词</span>'
+    }</div>
+    <div class="wordadder">
+      <input id="wordInput" type="text" placeholder="输入一个词，回车添加" />
+      <button class="btn btn--sm" type="button" id="btnWordAdd">添加</button>
+    </div>
+    <p class="hintline">命中的评论前台直接不显示；「隐藏」会把评论正文换成「${escapeHtml(
+      data.hideMarker || ''
+    )}」，原文备份在本地，随时能恢复。改完记得发布，站点才会更新。</p>`;
+}
+
+async function saveWords(next, note = '') {
+  try {
+    const res = await postJSON('/api/commentfilter', { filter: next });
+    state.words = res.filter;
+    renderWords();
+    updateCmtCounters();
+    if (note) status(note, 'ok');
+  } catch (err) {
+    status(`保存词库失败：${err.message}`, 'err');
+  }
+}
+
+async function runCommentAction(action, ids) {
+  if (!ids.length) {
+    status('先勾选评论', 'err');
+    return;
+  }
+  const verb = { approve: '通过', unapprove: '取消通过', hide: '隐藏', restore: '恢复', delete: '删除' }[action] || action;
+  if (action === 'delete' && !confirm(`删除 ${ids.length} 条评论？GitHub 上会一起消失，删了就找不回来。`)) return;
+  if (action === 'hide' && !confirm(`隐藏 ${ids.length} 条评论？前台会看不到，原文会备份在本地。`)) return;
+
+  status(`正在${verb}…`, 'busy');
+  try {
+    await postJSON('/api/comments/action', { action, ids });
+    state.cmt.sel.clear();
+    await refreshComments({ quiet: true });
+    status(`已${verb} ${ids.length} 条`, 'ok');
+  } catch (err) {
+    status(`${verb}失败：${err.message}`, 'err');
+  }
+}
+
+function bindAdmin() {
+  document.querySelectorAll('[data-view]').forEach((el) => {
+    if (el.tagName === 'A') {
+      el.addEventListener('click', (e) => {
+        e.preventDefault();
+        if (el.dataset.type) setType(el.dataset.type, { force: false });
+        setView(el.dataset.view);
+      });
+    }
+  });
+
+  const publishBtn = $('ovPublish');
+  if (publishBtn) {
+    publishBtn.addEventListener('click', async () => {
+      try {
+        await publishNow('后台：发布改动');
+      } catch (err) {
+        status(`发布失败：${err.message}`, 'err');
+      }
+    });
+  }
+
+  $('btnTextSave')?.addEventListener('click', () => saveText(false));
+  $('btnTextPublish')?.addEventListener('click', () => saveText(true));
+  $('btnTextReset')?.addEventListener('click', () => {
+    renderText();
+    status('已还原到上次保存的版本', 'ok');
+  });
+
+  $('btnImgRefresh')?.addEventListener('click', () => openImages());
+
+  $('imgForm')?.addEventListener('click', async (e) => {
+    const up = e.target.closest('[data-img-up]');
+    if (up) {
+      state.imgGroup = up.dataset.imgUp;
+      $('imgPicker').click();
+      return;
+    }
+    const setBtn = e.target.closest('[data-img-set]');
+    if (setBtn) {
+      try {
+        const res = await postJSON('/api/images/set', { url: setBtn.dataset.url, target: setBtn.dataset.imgSet });
+        status(`已设为${res.label}`, 'ok');
+        await openImages();
+      } catch (err) {
+        status(`设置失败：${err.message}`, 'err');
+      }
+      return;
+    }
+    const delBtn = e.target.closest('[data-img-del]');
+    if (delBtn) {
+      const url = delBtn.dataset.imgDel;
+      if (!confirm(`删除这张图？${url}`)) return;
+      try {
+        await postJSON('/api/images/delete', { url });
+        status('已删除', 'ok');
+        await openImages();
+      } catch (err) {
+        status(`删除失败：${err.message}`, 'err');
+      }
+    }
+  });
+
+  $('imgPicker')?.addEventListener('change', async (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (!file) return;
+    try {
+      await uploadImage(file, state.imgGroup || 'notes');
+    } catch (err) {
+      status(`上传失败：${err.message}`, 'err');
+    }
+  });
+
+  /* 评论 */
+  $('btnCmtRefresh')?.addEventListener('click', () => refreshComments());
+  $('btnCmtToken')?.addEventListener('click', () => {
+    $('cmtTokenCard').hidden = false;
+    $('cmtTokenInput').focus();
+  });
+  $('btnCmtTokenSave')?.addEventListener('click', async () => {
+    const token = $('cmtTokenInput').value.trim();
+    if (!token) {
+      status('先粘贴 token', 'err');
+      return;
+    }
+    status('正在校验 token…', 'busy');
+    try {
+      const res = await postJSON('/api/token', { token });
+      $('cmtTokenInput').value = '';
+      status(`Token 已保存${res.login ? `（${res.login}）` : ''}`, 'ok');
+      await refreshComments();
+    } catch (err) {
+      status(`Token 不可用：${err.message}`, 'err');
+    }
+  });
+
+  $('cmtSearch')?.addEventListener('input', (e) => {
+    state.cmt.q = e.target.value.trim();
+    renderComments();
+  });
+
+  document.querySelectorAll('[data-cf]').forEach((btn) => {
+    btn.addEventListener('click', () => {
+      state.cmt.filter = btn.dataset.cf;
+      document.querySelectorAll('[data-cf]').forEach((b) => b.classList.toggle('is-active', b === btn));
+      renderComments();
+    });
+  });
+
+  $('cmtList')?.addEventListener('change', (e) => {
+    const pick = e.target.closest('[data-cmt-pick]');
+    if (!pick) return;
+    const id = pick.dataset.cmtPick;
+    if (pick.checked) state.cmt.sel.add(id);
+    else state.cmt.sel.delete(id);
+    $('cmtSel').textContent = String(state.cmt.sel.size);
+  });
+
+  $('cmtAll')?.addEventListener('change', (e) => {
+    const rows = cmtFiltered();
+    state.cmt.sel.clear();
+    if (e.target.checked) rows.forEach((c) => state.cmt.sel.add(c.id));
+    document.querySelectorAll('[data-cmt-pick]').forEach((box) => {
+      box.checked = e.target.checked;
+    });
+    $('cmtSel').textContent = String(state.cmt.sel.size);
+  });
+
+  document.querySelectorAll('[data-cmt]').forEach((btn) => {
+    btn.addEventListener('click', () => runCommentAction(btn.dataset.cmt, [...state.cmt.sel]));
+  });
+
+  document.querySelectorAll('.cmt-list').forEach((list) => {
+    list.addEventListener('click', (e) => {
+      const one = e.target.closest('[data-cmt-one]');
+      if (!one) return;
+      runCommentAction(one.dataset.cmtOne, [one.dataset.id]);
+    });
+  });
+
+  $('wordsBox')?.addEventListener('click', async (e) => {
+    const del = e.target.closest('[data-word-del]');
+    if (del) {
+      const next = { ...state.words, words: state.words.words.filter((w) => w !== del.dataset.wordDel) };
+      await saveWords(next, '已删除这个词');
+      return;
+    }
+    if (e.target.closest('#btnWordAdd')) {
+      const input = $('wordInput');
+      const word = input.value.trim();
+      if (!word) return;
+      await saveWords({ ...state.words, words: [...state.words.words, word] }, '已加入词库');
+      $('wordInput').value = '';
+    }
+  });
+
+  $('wordsBox')?.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && e.target.id === 'wordInput') {
+      e.preventDefault();
+      $('btnWordAdd')?.click();
+    }
+  });
+}
+
 /* ---------------- 启动 ---------------- */
 
 async function boot() {
@@ -1739,8 +2463,11 @@ async function boot() {
   });
 
   bind();
+  bindAdmin();
   const initial = location.hash.replace('#', '');
+  const initialView = ['overview', 'text', 'images', 'comments'].includes(initial) ? initial : 'compose';
   setType(initial === 'post' ? 'post' : 'note', { force: true });
+  setView(initialView, { silent: true });
 
   try {
     await refreshList();

@@ -44,7 +44,13 @@ const SITE_FILES = {
   categories: path.join(ROOT, 'src/data/note-categories.json'),
   afterwork: path.join(ROOT, 'src/data/afterwork.json'),
   books: path.join(ROOT, 'src/data/books.json'),
+  text: path.join(ROOT, 'src/data/site-text.json'),
+  filter: path.join(ROOT, 'src/data/comment-filter.json'),
 };
+
+/** GitHub token / 评论审核记录（本地文件，不进仓库） */
+const TOKEN_FILE = path.join(ROOT, '.studio-token.json');
+const REVIEW_FILE = path.join(ROOT, '.local/studio-comments.json');
 
 /* 书封存放目录 */
 const BOOK_COVER_DIR = path.join(ROOT, 'public/images/books');
@@ -745,12 +751,23 @@ async function gitSummary() {
   const branch = await run('git', ['rev-parse', '--abbrev-ref', 'HEAD'], 10000);
   const status = await run('git', ['status', '--porcelain'], 10000);
   const ahead = await run('git', ['rev-list', '--count', '@{u}..HEAD'], 10000);
+  const log = await run('git', ['log', '-n', '5', '--pretty=%h\u001f%s\u001f%ar'], 10000);
   const lines = status.stdout.split(/\r?\n/).filter(Boolean);
+  const recent = log.ok
+    ? log.stdout
+        .split(/\r?\n/)
+        .filter(Boolean)
+        .map((l) => {
+          const [sha, subject, when] = l.split('\u001f');
+          return { sha: sha || '', subject: subject || '', when: when || '' };
+        })
+    : [];
   return {
     branch: branch.ok ? branch.stdout.trim() : '—',
     dirty: lines.length,
     ahead: ahead.ok ? Number(ahead.stdout.trim()) || 0 : 0,
     files: lines.slice(0, 8),
+    recent,
   };
 }
 
@@ -1013,6 +1030,456 @@ async function handlePublish(payload) {
   return { ok: true, step: 'done', output: log.join('\n').trim() };
 }
 
+/* ------------------------------------------------------------------ */
+/* 页面文案：src/data/site-text.json                                    */
+/* ------------------------------------------------------------------ */
+
+/** 每段的字段与长度上限；since 是数字，bio / contactNote 允许多行 */
+const TEXT_SHAPE = {
+  site: { title: 60, heading: 40, description: 80, author: 20, since: 4 },
+  about: { bio: 400, timelineTitle: 30, contactTitle: 20, contactNote: 200, quote: 80 },
+  posts: { title: 20, sub: 80 },
+  notes: { title: 20, sub: 120 },
+  notFound: { desc: 120 },
+};
+
+async function readSiteText() {
+  try {
+    const raw = JSON.parse(await fs.readFile(SITE_FILES.text, 'utf8'));
+    if (raw && typeof raw === 'object') return raw;
+  } catch {
+    /* 文件还不存在时给一份空壳，面板照样能填 */
+  }
+  return { site: {}, about: {}, posts: {}, notes: {}, notFound: {} };
+}
+
+function cleanSiteText(input) {
+  const d = input && typeof input === 'object' ? input : {};
+  const out = {};
+  for (const [section, fields] of Object.entries(TEXT_SHAPE)) {
+    const src = d[section] && typeof d[section] === 'object' ? d[section] : {};
+    out[section] = {};
+    for (const [key, max] of Object.entries(fields)) {
+      if (key === 'since') {
+        const n = Math.round(Number(src[key]));
+        out[section][key] = Number.isFinite(n) && n > 1900 && n < 3000 ? n : new Date().getFullYear();
+      } else if (key === 'bio' || key === 'contactNote') {
+        out[section][key] = multiLine(src[key], max);
+      } else {
+        out[section][key] = oneLine(src[key], max);
+      }
+    }
+  }
+  return out;
+}
+
+async function handleTextSave(payload) {
+  const text = cleanSiteText(payload?.text ?? payload);
+  await fs.mkdir(path.dirname(SITE_FILES.text), { recursive: true });
+  await fs.writeFile(SITE_FILES.text, `${JSON.stringify(text, null, 2)}\n`, 'utf8');
+  return { ok: true, text };
+}
+
+/* ------------------------------------------------------------------ */
+/* 评论词库：src/data/comment-filter.json                               */
+/* ------------------------------------------------------------------ */
+
+const DEFAULT_MARKER = '【此评论已被站长隐藏】';
+
+async function readCommentFilter() {
+  try {
+    const obj = JSON.parse(await fs.readFile(SITE_FILES.filter, 'utf8'));
+    return {
+      hideMarker: oneLine(obj?.hideMarker, 40) || DEFAULT_MARKER,
+      words: Array.isArray(obj?.words) ? obj.words.map((w) => oneLine(w, 20)).filter(Boolean) : [],
+    };
+  } catch {
+    return { hideMarker: DEFAULT_MARKER, words: [] };
+  }
+}
+
+function cleanCommentFilter(input) {
+  const words = [];
+  for (const raw of Array.isArray(input?.words) ? input.words : []) {
+    const w = oneLine(raw, 20);
+    if (!w || w === DEFAULT_MARKER) continue;
+    if (words.some((x) => x.toLowerCase() === w.toLowerCase())) continue;
+    words.push(w);
+  }
+  return {
+    hideMarker: oneLine(input?.hideMarker, 40) || DEFAULT_MARKER,
+    words: words.slice(0, 120),
+  };
+}
+
+async function handleFilterSave(payload) {
+  const filter = cleanCommentFilter(payload?.filter ?? payload);
+  await fs.mkdir(path.dirname(SITE_FILES.filter), { recursive: true });
+  await fs.writeFile(SITE_FILES.filter, `${JSON.stringify(filter, null, 2)}\n`, 'utf8');
+  return { ok: true, filter };
+}
+
+/* ------------------------------------------------------------------ */
+/* 图片库：public/images + 站点级单图                                    */
+/* ------------------------------------------------------------------ */
+
+const IMAGE_GROUPS = [
+  { key: 'hero', label: '首页背景', dir: 'public/images/hero' },
+  { key: 'notes', label: '说说的配图', dir: 'public/images/notes' },
+  { key: 'blog', label: '文章的配图', dir: 'public/images/blog' },
+  { key: 'books', label: '书籍封面', dir: 'public/images/books' },
+  { key: 'avatar', label: '头像', dir: 'public/images/avatar' },
+];
+
+const IMAGE_TARGETS = {
+  'hero-day': { file: 'public/images/hero/hero-day.webp', label: '日间首页背景' },
+  'hero-night': { file: 'public/images/hero/hero-night.webp', label: '夜间首页背景' },
+  avatar: { file: 'public/head.jpg', label: '站点头像（/head.jpg）' },
+};
+
+let sharpCache;
+
+async function getSharp() {
+  if (sharpCache === undefined) {
+    try {
+      sharpCache = (await import('sharp')).default;
+    } catch {
+      sharpCache = null;
+    }
+  }
+  return sharpCache;
+}
+
+/** 把任意图片转成目标格式的 Buffer；缺 sharp 时返回 null */
+async function convertImage(buf, format, maxEdge = 2000) {
+  const sharp = await getSharp();
+  if (!sharp) return null;
+  const base = sharp(buf).rotate().resize({
+    width: maxEdge,
+    height: maxEdge,
+    fit: 'inside',
+    withoutEnlargement: true,
+  });
+  return format === 'jpeg' ? base.jpeg({ quality: 88 }).toBuffer() : base.webp({ quality: 86 }).toBuffer();
+}
+
+function publicUrlToPath(url) {
+  const clean = String(url || '').split('?')[0];
+  if (!clean.startsWith('/')) throw new Error('图片地址不合法');
+  const abs = path.join(ROOT, 'public', clean.replace(/^\/+/, ''));
+  if (!abs.startsWith(path.join(ROOT, 'public'))) throw new Error('图片地址不合法');
+  return abs;
+}
+
+async function walkImages(dir, depth = 0) {
+  const out = [];
+  let entries = [];
+  try {
+    entries = await fs.readdir(dir, { withFileTypes: true });
+  } catch {
+    return out;
+  }
+  for (const e of entries) {
+    const abs = path.join(dir, e.name);
+    if (e.isDirectory()) {
+      if (depth < 1) out.push(...(await walkImages(abs, depth + 1)));
+      continue;
+    }
+    if (!/\.(webp|jpg|jpeg|png|gif|avif)$/i.test(e.name)) continue;
+    try {
+      const st = await fs.stat(abs);
+      out.push({
+        url: '/' + path.relative(path.join(ROOT, 'public'), abs).split(path.sep).join('/'),
+        name: e.name,
+        bytes: st.size,
+        mtime: st.mtimeMs,
+      });
+    } catch {
+      /* 读不到就跳过 */
+    }
+  }
+  return out;
+}
+
+async function listImages() {
+  const groups = [];
+  for (const g of IMAGE_GROUPS) {
+    const items = await walkImages(path.join(ROOT, g.dir));
+    items.sort((a, b) => b.mtime - a.mtime);
+    groups.push({ key: g.key, label: g.label, items });
+  }
+
+  const singles = [];
+  for (const [name, label] of [
+    ['bg.jpg', '日间底图 public/bg.jpg'],
+    ['head.jpg', '站点头像 public/head.jpg'],
+  ]) {
+    try {
+      const st = await fs.stat(path.join(ROOT, 'public', name));
+      singles.push({ url: `/${name}`, name, label, bytes: st.size, mtime: st.mtimeMs });
+    } catch {
+      /* 没有就算了 */
+    }
+  }
+  return { groups, singles };
+}
+
+async function handleImageUpload(req, url) {
+  const group = IMAGE_GROUPS.find((g) => g.key === url.searchParams.get('group')) ?? IMAGE_GROUPS[0];
+  const ext = (url.searchParams.get('ext') || 'webp').toLowerCase().replace(/[^a-z0-9]/g, '') || 'webp';
+  const buf = await readBody(req, MAX_UPLOAD);
+  if (!buf.length) throw new Error('空文件');
+
+  const dir = path.join(ROOT, group.dir);
+  await fs.mkdir(dir, { recursive: true });
+
+  const name = `${stampKey()}-${group.key}.${ext}`;
+  await fs.writeFile(path.join(dir, name), buf);
+  const relPath = path.relative(path.join(ROOT, 'public'), path.join(dir, name)).split(path.sep).join('/');
+  return { ok: true, url: `/${relPath}`, bytes: buf.length };
+}
+
+async function handleImageSet(payload) {
+  const target = IMAGE_TARGETS[payload?.target];
+  if (!target) throw new Error('未知的图片位置');
+
+  const srcAbs = publicUrlToPath(payload?.url);
+  const buf = await fs.readFile(srcAbs);
+  const destAbs = path.join(ROOT, target.file);
+  const destIsWebp = destAbs.endsWith('.webp');
+  const srcIsWebp = srcAbs.endsWith('.webp');
+
+  let out = buf;
+  if (destIsWebp && !srcIsWebp) out = await convertImage(buf, 'webp', 2400);
+  if (!destIsWebp && srcIsWebp) out = await convertImage(buf, 'jpeg', 1600);
+  if (!out) throw new Error('这张图的格式需要转换，但当前没装 sharp，请换成 webp 图再试');
+
+  await fs.mkdir(path.dirname(destAbs), { recursive: true });
+  await fs.writeFile(destAbs, out);
+  return { ok: true, target: payload.target, label: target.label, bytes: out.length };
+}
+
+async function handleImageDelete(payload) {
+  const abs = publicUrlToPath(payload?.url);
+  const rel = path.relative(path.join(ROOT, 'public'), abs).split(path.sep).join('/');
+  if (['bg.jpg', 'head.jpg', 'favicon.svg'].includes(rel)) {
+    throw new Error('这张是站点在用的图，不能直接删，先换掉再删');
+  }
+  if (!(await exists(abs))) throw new Error('文件不存在');
+  await fs.unlink(abs);
+  return { ok: true, url: payload.url };
+}
+
+/* ------------------------------------------------------------------ */
+/* 评论管理：直连仓库 Issues（需要本地 token）                            */
+/* ------------------------------------------------------------------ */
+
+const DEFAULT_REPO = 'hhhhaq1/Boke_DeepSeek';
+let repoCache;
+
+async function repoSlug() {
+  if (repoCache) return repoCache;
+  repoCache = DEFAULT_REPO;
+  try {
+    const r = await run('git', ['remote', 'get-url', 'origin']);
+    const m = String(r.stdout || '').match(/github\.com[:/]([^/\s]+)\/([^/\s]+?)(?:\.git)?\s*$/m);
+    if (m) repoCache = `${m[1]}/${m[2]}`;
+  } catch {
+    /* 用默认仓库 */
+  }
+  return repoCache;
+}
+
+async function readToken() {
+  try {
+    const obj = JSON.parse(await fs.readFile(TOKEN_FILE, 'utf8'));
+    return String(obj?.token || '').trim();
+  } catch {
+    return '';
+  }
+}
+
+async function ghRaw(pathname, token, init = {}) {
+  const res = await fetch(`https://api.github.com${pathname}`, {
+    method: init.method || 'GET',
+    headers: {
+      accept: 'application/vnd.github+json',
+      authorization: `Bearer ${token}`,
+      'user-agent': 'boke-studio',
+      'x-github-api-version': '2022-11-28',
+      ...(init.body ? { 'content-type': 'application/json' } : {}),
+    },
+    body: init.body,
+    signal: AbortSignal.timeout(20000),
+  });
+  const text = await res.text();
+  if (!res.ok) throw new Error(`GitHub ${res.status}：${text.replace(/\s+/g, ' ').slice(0, 160)}`);
+  return text ? JSON.parse(text) : {};
+}
+
+async function gh(pathname, init) {
+  const token = await readToken();
+  if (!token) {
+    const err = new Error('还没配置 GitHub Token');
+    err.needToken = true;
+    throw err;
+  }
+  return ghRaw(pathname, token, init);
+}
+
+async function handleTokenSave(payload) {
+  const token = String(payload?.token || '').trim();
+  if (!/^[A-Za-z0-9_-]{20,}$/.test(token)) throw new Error('Token 格式不对（应为 github_pat_… 或 ghp_…）');
+  const me = await ghRaw('/user', token);
+  await fs.writeFile(
+    TOKEN_FILE,
+    `${JSON.stringify({ token, login: me.login, savedAt: new Date().toISOString() }, null, 2)}\n`,
+    'utf8'
+  );
+  return { ok: true, login: me.login };
+}
+
+async function readTokenInfo() {
+  try {
+    const obj = JSON.parse(await fs.readFile(TOKEN_FILE, 'utf8'));
+    return { hasToken: Boolean(obj?.token), login: obj?.login || '' };
+  } catch {
+    return { hasToken: false, login: '' };
+  }
+}
+
+async function readReview() {
+  try {
+    const obj = JSON.parse(await fs.readFile(REVIEW_FILE, 'utf8'));
+    return {
+      approved: obj?.approved && typeof obj.approved === 'object' ? obj.approved : {},
+      backup: obj?.backup && typeof obj.backup === 'object' ? obj.backup : {},
+    };
+  } catch {
+    return { approved: {}, backup: {} };
+  }
+}
+
+async function writeReview(review) {
+  await fs.mkdir(path.dirname(REVIEW_FILE), { recursive: true });
+  await fs.writeFile(REVIEW_FILE, `${JSON.stringify(review, null, 2)}\n`, 'utf8');
+}
+
+const COMMENT_HEAD_RE = /^作者：([^\n]{1,40})\n时间：([^\n]{1,40})\n\n([\s\S]*)$/;
+
+function parseCommentBody(body) {
+  const raw = String(body || '');
+  const m = raw.match(COMMENT_HEAD_RE);
+  if (m) return { author: m[1].trim(), createdAt: m[2].trim(), content: m[3].trim() };
+  return { author: '', createdAt: '', content: raw.trim() };
+}
+
+async function listComments() {
+  const repo = await repoSlug();
+  const filter = await readCommentFilter();
+  const review = await readReview();
+  const marker = filter.hideMarker;
+  const words = filter.words.map((w) => w.toLowerCase());
+
+  const issues = await gh(`/repos/${repo}/issues?state=all&per_page=100&sort=created&direction=desc`);
+  const ours = (Array.isArray(issues) ? issues : []).filter(
+    (it) => !it.pull_request && String(it.title || '').startsWith('comment:')
+  );
+
+  const list = [];
+  for (const it of ours) {
+    const slug = String(it.title).slice('comment:'.length);
+    let comments = [];
+    try {
+      comments = await gh(`/repos/${repo}/issues/${it.number}/comments?per_page=100`);
+    } catch {
+      continue;
+    }
+    for (const c of comments) {
+      const parsed = parseCommentBody(c.body);
+      const content = parsed.content;
+      const id = String(c.id);
+      list.push({
+        id,
+        issue: it.number,
+        slug,
+        author: parsed.author || c.user?.login || 'GitHub 用户',
+        createdAt: parsed.createdAt || c.created_at || '',
+        content,
+        preview: content.slice(0, 120),
+        links: (content.match(/https?:\/\//g) || []).length,
+        hitWords: words.filter((w) => content.toLowerCase().includes(w)),
+        long: content.length > 300,
+        hidden: content.includes(marker),
+        approved: Boolean(review.approved[id]),
+        canRestore: Boolean(review.backup[id]),
+        url: c.html_url || '',
+      });
+    }
+  }
+
+  list.sort((a, b) => new Date(b.createdAt).valueOf() - new Date(a.createdAt).valueOf());
+  return list;
+}
+
+async function handleCommentAction(payload) {
+  const action = String(payload?.action || '');
+  const ids = (Array.isArray(payload?.ids) ? payload.ids : []).map((v) => String(v)).filter(Boolean);
+  if (!ids.length) throw new Error('没有选中评论');
+
+  const repo = await repoSlug();
+  const filter = await readCommentFilter();
+  const review = await readReview();
+  const done = [];
+
+  for (const id of ids) {
+    if (action === 'approve') {
+      review.approved[id] = new Date().toISOString();
+      done.push(id);
+      continue;
+    }
+    if (action === 'unapprove') {
+      delete review.approved[id];
+      done.push(id);
+      continue;
+    }
+    if (action === 'hide') {
+      const cur = await gh(`/repos/${repo}/issues/comments/${id}`);
+      if (!review.backup[id]) review.backup[id] = String(cur.body || '');
+      const parsed = parseCommentBody(cur.body);
+      const body = `作者：${parsed.author || '读者'}\n时间：${parsed.createdAt || new Date().toISOString()}\n\n${filter.hideMarker}\n`;
+      await gh(`/repos/${repo}/issues/comments/${id}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ body }),
+      });
+      done.push(id);
+      continue;
+    }
+    if (action === 'restore') {
+      const original = review.backup[id];
+      if (!original) throw new Error('这条没有本地备份，无法恢复');
+      await gh(`/repos/${repo}/issues/comments/${id}`, {
+        method: 'PATCH',
+        body: JSON.stringify({ body: original }),
+      });
+      delete review.backup[id];
+      done.push(id);
+      continue;
+    }
+    if (action === 'delete') {
+      await gh(`/repos/${repo}/comments/${id}`, { method: 'DELETE' });
+      delete review.approved[id];
+      delete review.backup[id];
+      done.push(id);
+      continue;
+    }
+    throw new Error(`不支持的操作：${action}`);
+  }
+
+  await writeReview(review);
+  return { ok: true, done, count: done.length };
+}
+
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, `http://${HOST}:${PORT}`);
   const p = url.pathname;
@@ -1065,6 +1532,55 @@ const server = http.createServer(async (req, res) => {
 
     if (req.method === 'POST' && p === '/api/site') {
       return json(res, 200, await handleSiteSave(await readJson(req)));
+    }
+
+    /* 页面文案 */
+    if (req.method === 'GET' && p === '/api/sitetext') {
+      return json(res, 200, { text: await readSiteText() });
+    }
+    if (req.method === 'POST' && p === '/api/sitetext') {
+      return json(res, 200, await handleTextSave(await readJson(req)));
+    }
+
+    /* 评论词库 */
+    if (req.method === 'GET' && p === '/api/commentfilter') {
+      return json(res, 200, { filter: await readCommentFilter() });
+    }
+    if (req.method === 'POST' && p === '/api/commentfilter') {
+      return json(res, 200, await handleFilterSave(await readJson(req)));
+    }
+
+    /* 图片库 */
+    if (req.method === 'GET' && p === '/api/images') {
+      return json(res, 200, await listImages());
+    }
+    if (req.method === 'POST' && p === '/api/images/upload') {
+      return json(res, 200, await handleImageUpload(req, url));
+    }
+    if (req.method === 'POST' && p === '/api/images/set') {
+      return json(res, 200, await handleImageSet(await readJson(req)));
+    }
+    if (req.method === 'POST' && p === '/api/images/delete') {
+      return json(res, 200, await handleImageDelete(await readJson(req)));
+    }
+
+    /* GitHub token */
+    if (req.method === 'GET' && p === '/api/token') {
+      return json(res, 200, await readTokenInfo());
+    }
+    if (req.method === 'POST' && p === '/api/token') {
+      return json(res, 200, await handleTokenSave(await readJson(req)));
+    }
+
+    /* 评论管理 */
+    if (req.method === 'GET' && p === '/api/comments') {
+      const info = await readTokenInfo();
+      if (!info.hasToken) return json(res, 200, { ok: false, needToken: true });
+      const list = await listComments();
+      return json(res, 200, { ok: true, list, login: info.login });
+    }
+    if (req.method === 'POST' && p === '/api/comments/action') {
+      return json(res, 200, await handleCommentAction(await readJson(req)));
     }
 
     if (req.method === 'GET' && p === '/api/books') {

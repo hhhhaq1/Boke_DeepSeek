@@ -5,27 +5,34 @@
  *   src/data/afterwork.json        下班后清单（在玩 / 在听）
  *   src/data/note-categories.json  说说分类标签（名称 + 颜色 + 顺序）
  *   src/data/books.json            书架（在读 / 读完、进度、感悟、摘抄）
- * 手改 JSON 和手改这里等价，写作台的「站点」「书架」面板写的就是这几个文件。
+ *   src/data/site-text.json        页面文案（站名、标题、关于页、各页标题说明…）
+ *   src/data/comment-filter.json   评论屏蔽词（命中即在前台不显示）
+ * 手改 JSON 和手改这里等价，后台（scripts/studio）的「站点」「书架」「页面文案」
+ * 「评论」面板写的就是这几个文件。
  * 「下班后清单」里的「在读」已经并入书架，数据源统一是 books.json。
  */
 import afterworkData from './data/afterwork.json';
 import categoryData from './data/note-categories.json';
+import siteText from './data/site-text.json';
+
+/** 页面文案（后台「页面文案」面板可改），各页面直接引用 */
+export const TEXT = siteText;
 
 export const SITE = {
   /** 站名：Header 品牌、og:site_name、RSS 标题都用它 */
-  title: '渐鸿的个人博客',
+  title: siteText.site.title,
   /**
    * 首页大标题（H1）。
    * 和站名保持一致——同一屏出现「Duhui Blog / Blog / 渐鸿.」三个名字
    * 是模板感最重的一处，这里收敛成一个人。
    */
-  heading: '渐鸿',
+  heading: siteText.site.heading,
   /** 首页 <title> 用的短标语，拼成「渐鸿 · 记录」 */
   tagline: '记录',
-  description: '记录生活还有思想的地方。',
-  author: '渐鸿',
+  description: siteText.site.description,
+  author: siteText.site.author,
   /** 页脚版权起始年份 */
-  since: 2026,
+  since: siteText.site.since as number,
   /**
    * 建站日期（完整日期，用于首页「运行 N 天」统计）。
    * 写成 YYYY-MM-DD，统计就会从这天开始算，而不是年初。
@@ -64,7 +71,7 @@ export const SITE = {
      */
     status: '摸鱼中',
     /** 侧栏「关于我」的自我介绍，支持多句 */
-    bio: '白天当牛马，抽空写点别的。长文放在文章里，碎片放在说说里。',
+    bio: siteText.about.bio,
     /** 所在地，留空则不显示 */
     location: '北京',
     /** 所在地的补充说明，和 location 拼成「北京 · 出租屋」。留空则只显示 location */

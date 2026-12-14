@@ -3,16 +3,14 @@
 <head>
 <meta charset="utf-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>渐鸿 · 写作台</title>
+<title>渐鸿 · 博客后台</title>
 <script>
   (function () {
     var saved = null;
     try { saved = localStorage.getItem('studio-theme'); } catch (e) {}
     var forced = new URLSearchParams(location.search).get('theme');
     if (forced === 'light' || forced === 'dark') saved = forced;
-    var theme = saved === 'light' || saved === 'dark'
-      ? saved
-      : (window.matchMedia('(prefers-color-scheme: light)').matches ? 'light' : 'dark');
+    var theme = saved === 'light' || saved === 'dark' ? saved : 'light';
     document.documentElement.setAttribute('data-theme', theme);
   })();
 </script>
@@ -21,14 +19,46 @@
 <body>
 <div class="app">
 
-  <header class="topbar">
-    <div class="brand">
-      <span class="brand__dot"></span>
-      <span class="brand__name">写作台</span>
-      <span class="brand__sub">渐鸿</span>
+  <aside class="side">
+    <div class="side__brand">
+      <span class="side__logo">渐</span>
+      <span class="side__name">
+        <b>渐鸿</b>
+        <em>博客后台</em>
+      </span>
     </div>
 
-    <span class="dirty-flag" id="dirtyFlag">未保存</span>
+    <nav class="nav" id="nav">
+      <span class="nav__label">内容</span>
+      <a class="nav__item" data-view="overview" href="#overview">概览</a>
+      <a class="nav__item" data-view="compose" data-type="note" href="#compose">说说</a>
+      <a class="nav__item" data-view="compose" data-type="post" href="#compose">文章</a>
+      <button class="nav__item" id="btnLibrary" type="button" title="内容库（Ctrl+K）">内容库</button>
+      <button class="nav__item" id="btnBooks" type="button" title="书架：加书 / 进度 / 感悟 / 豆瓣查询">书架</button>
+
+      <span class="nav__label">站点</span>
+      <a class="nav__item" data-view="text" href="#text">页面文案</a>
+      <a class="nav__item" data-view="images" href="#images">图片</a>
+      <a class="nav__item" data-view="comments" href="#comments">
+        评论<i class="nav__badge" id="navCmtBadge" hidden>0</i>
+      </a>
+      <button class="nav__item" id="btnSite" type="button" title="站点配置：说说分类、在玩 / 在听">设置</button>
+    </nav>
+
+    <div class="side__foot">
+      <a class="side__link" id="sideVisit" href="https://www.topduh.top" target="_blank" rel="noopener">
+        查看站点 www.topduh.top ↗
+      </a>
+    </div>
+  </aside>
+
+  <div class="main">
+
+  <header class="topbar">
+    <div class="topbar__title">
+      <span id="viewTitle">概览</span>
+      <span class="dirty-flag" id="dirtyFlag">未保存</span>
+    </div>
 
     <div class="tabs" role="tablist">
       <button class="tab is-active" data-type="note" role="tab">说说</button>
@@ -37,9 +67,6 @@
 
     <div class="topbar__right">
       <span id="gitPill" class="pill" title="仓库状态">…</span>
-      <button id="btnLibrary" class="btn btn--ghost" type="button" title="内容库（Ctrl+K）">内容库</button>
-      <button id="btnBooks" class="btn btn--ghost" type="button" title="书架：加书 / 进度 / 感悟 / 豆瓣查询">书架</button>
-      <button id="btnSite" class="btn btn--ghost" type="button" title="站点配置：说说分类、在玩 / 在听">站点</button>
       <button id="btnNew" class="btn btn--ghost" type="button">新建</button>
       <button id="btnPreviewToggle" class="btn btn--ghost btn--sm btn--preview-toggle" type="button" title="显示 / 隐藏预览">预览</button>
       <button id="btnTheme" class="iconbtn" type="button" title="切换日间 / 夜间">
@@ -53,6 +80,10 @@
       </button>
     </div>
   </header>
+
+  <div class="views">
+
+  <section class="view view--compose" data-view="compose" hidden>
 
   <main class="grid">
 
@@ -220,7 +251,148 @@
       <button id="btnPublish" class="btn btn--primary" type="button">保存并发布</button>
     </div>
   </footer>
+  </section>
 
+  <!-- ============ 概览 ============ -->
+  <section class="view view--page" data-view="overview" hidden>
+    <div class="page">
+      <div class="p-head">
+        <div>
+          <h1>概览</h1>
+          <p id="ovSub">—</p>
+        </div>
+        <div class="p-head__acts">
+          <a class="btn btn--ghost" href="https://www.topduh.top" target="_blank" rel="noopener">打开站点</a>
+          <button class="btn btn--primary" id="ovPublish" type="button">发布</button>
+        </div>
+      </div>
+
+      <div class="stats" id="ovStats"></div>
+
+      <div class="two">
+        <div class="card">
+          <div class="card__head">
+            <h2>待处理评论</h2>
+            <a class="card__more" href="#comments" data-view="comments">全部 →</a>
+          </div>
+          <div class="cmt-list" id="ovCmtList"></div>
+        </div>
+        <div class="col">
+          <div class="card">
+            <div class="card__head"><h2>最近发布</h2><span id="ovBranch">—</span></div>
+            <div id="ovCommits"></div>
+          </div>
+          <div class="card">
+            <div class="card__head"><h2>快捷</h2><span>常用入口</span></div>
+            <div class="quick" id="ovQuick"></div>
+          </div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="card__head">
+          <h2>最近的说说</h2>
+          <a class="card__more" href="#compose" data-view="compose" data-type="note">写一条 →</a>
+        </div>
+        <div id="ovNotes"></div>
+      </div>
+
+      <div class="card">
+        <div class="statusline" id="ovStatus"></div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ============ 页面文案 ============ -->
+  <section class="view view--page" data-view="text" hidden>
+    <div class="page">
+      <div class="p-head">
+        <div>
+          <h1>页面文案</h1>
+          <p>改完保存，发布后站点重新构建生效 · 数据在 src/data/site-text.json</p>
+        </div>
+        <div class="p-head__acts">
+          <button class="btn btn--ghost" id="btnTextReset" type="button">还原改动</button>
+          <button class="btn" id="btnTextSave" type="button">保存</button>
+          <button class="btn btn--primary" id="btnTextPublish" type="button">保存并发布</button>
+        </div>
+      </div>
+      <div id="textForm"></div>
+    </div>
+  </section>
+
+  <!-- ============ 图片 ============ -->
+  <section class="view view--page" data-view="images" hidden>
+    <div class="page">
+      <div class="p-head">
+        <div>
+          <h1>图片</h1>
+          <p>头像、日 / 夜背景图、各栏目配图 · 上传即落地到 public/images/</p>
+        </div>
+        <div class="p-head__acts">
+          <button class="btn" id="btnImgRefresh" type="button">刷新</button>
+        </div>
+      </div>
+      <div id="imgForm"></div>
+    </div>
+  </section>
+
+  <!-- ============ 评论 ============ -->
+  <section class="view view--page" data-view="comments" hidden>
+    <div class="page">
+      <div class="p-head">
+        <div>
+          <h1>评论管理</h1>
+          <p id="cmtSub">—</p>
+        </div>
+        <div class="p-head__acts">
+          <button class="btn btn--ghost" id="btnCmtToken" type="button">配置 Token</button>
+          <button class="btn" id="btnCmtRefresh" type="button">刷新</button>
+        </div>
+      </div>
+
+      <div class="card" id="cmtTokenCard" hidden>
+        <div class="card__head">
+          <h2>GitHub Token</h2>
+          <span id="cmtTokenState">未配置</span>
+        </div>
+        <div class="tokenbox">
+          <input id="cmtTokenInput" type="password" autocomplete="off"
+            placeholder="github_pat_…（Fine-grained PAT，仓库选本仓库，权限只勾 Issues: Read and write）" />
+          <button class="btn btn--primary btn--sm" id="btnCmtTokenSave" type="button">保存</button>
+        </div>
+        <p class="hintline">只写进本地 .studio-token.json（已在 .gitignore 里），不会提交到仓库，也不会出现在站点上。</p>
+      </div>
+
+      <div class="card">
+        <div class="filters">
+          <input id="cmtSearch" class="search-input" type="search" placeholder="搜昵称 / 内容 / 文章 slug" />
+          <button class="chip is-active" data-cf="all" type="button">全部 <b id="cfAll">0</b></button>
+          <button class="chip" data-cf="pending" type="button">待处理 <b id="cfPending">0</b></button>
+          <button class="chip" data-cf="hidden" type="button">已隐藏 <b id="cfHidden">0</b></button>
+          <button class="chip" data-cf="approved" type="button">已通过 <b id="cfApproved">0</b></button>
+          <button class="chip" data-cf="risk" type="button">可疑 <b id="cfRisk">0</b></button>
+        </div>
+        <div class="bulkbar">
+          <label class="bulkall"><input type="checkbox" id="cmtAll" /> 全选</label>
+          <span>已选 <b id="cmtSel">0</b> 条</span>
+          <span class="sp"></span>
+          <button class="btn btn--sm" data-cmt="approve" type="button">批量通过</button>
+          <button class="btn btn--sm" data-cmt="hide" type="button">批量隐藏</button>
+          <button class="btn btn--sm btn--danger" data-cmt="delete" type="button">批量删除</button>
+        </div>
+        <div class="cmt-list" id="cmtList"></div>
+      </div>
+
+      <div class="sec-line">屏蔽词库 · 命中即在前台不显示</div>
+      <div class="card">
+        <div class="words" id="wordsBox"></div>
+      </div>
+    </div>
+  </section>
+
+  </div>
+  </div>
 </div>
 
 <div class="overlay" id="overlay">

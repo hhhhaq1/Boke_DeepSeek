@@ -43,3 +43,6 @@ pnpm-debug.log*
 
 # 本地开发数据（dev 版 /api 模拟存储）
 .local/
+
+# 写作台本地 GitHub token（Issues 读写，勿入库）
+.studio-token.json

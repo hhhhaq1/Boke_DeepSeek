@@ -23,6 +23,37 @@ export interface Comment {
 const MAX_AUTHOR = 40;
 const MAX_CONTENT = 2000;
 
+/**
+ * 后台维护的屏蔽词，构建时直接从 src/data/comment-filter.json 打进来，
+ * 不再额外请求一个静态文件（改词库 → 重新构建 → 生效）。
+ */
+import filterData from '../data/comment-filter.json';
+
+interface CommentFilter {
+  hideMarker?: string;
+  words?: string[];
+}
+
+const FILTER: CommentFilter = filterData as CommentFilter;
+
+/**
+ * 命中屏蔽词 / 被站长隐藏的评论不渲染。
+ * 站长「隐藏」是改 GitHub 评论正文为标记文本，这里连同标记一起过滤掉，
+ * 所以前台看不到，数据本身还在（后台可以恢复）。
+ */
+function isFiltered(comment: Comment, filter: CommentFilter | null): boolean {
+
+  if (!filter) return false;
+  const marker = filter.hideMarker?.trim();
+  if (marker && comment.content.includes(marker)) return true;
+
+  const text = comment.content.toLowerCase();
+  return (filter.words ?? []).some((w) => {
+    const word = String(w || '').trim().toLowerCase();
+    return word.length > 0 && text.includes(word);
+  });
+}
+
 function escapeHtml(value: string): string {
   return value
     .replace(/&/g, '&amp;')
@@ -112,12 +143,14 @@ function init(): void {
 
   async function load() {
     try {
+      const filter = FILTER;
       const res = await fetch(`/api/comments?slug=${encodeURIComponent(slug)}`, {
         headers: { accept: 'application/json' },
       });
       if (!res.ok) throw new Error(`HTTP ${res.status}`);
       const data = (await res.json()) as { comments?: Comment[] };
-      const comments = Array.isArray(data.comments) ? data.comments : [];
+      const all = Array.isArray(data.comments) ? data.comments : [];
+      const comments = all.filter((c) => !isFiltered(c, filter));
 
       if (list) {
         list.innerHTML = comments.length

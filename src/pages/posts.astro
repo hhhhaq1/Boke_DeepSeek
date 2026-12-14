@@ -8,19 +8,21 @@
  */
 import BaseLayout from '../layouts/BaseLayout.astro';
 import PostCard from '../components/PostCard.astro';
-import { EFFECTS, assignCovers } from '../config';
+import { EFFECTS, TEXT, assignCovers } from '../config';
 import { getSortedPosts } from '../utils/posts';
 
 const posts = await getSortedPosts();
 const covers = assignCovers(posts.map((p) => p.data.title));
 const search = EFFECTS.search;
+/** {n} 会替换成文章篇数，后台改文案时保留占位符就行 */
+const subLine = TEXT.posts.sub.replace('{n}', String(posts.length));
 ---
 
-<BaseLayout title="文章" description="全部文章列表，支持按标题、摘要和正文搜索">
+<BaseLayout title={TEXT.posts.title} description="全部文章列表，支持按标题、摘要和正文搜索">
   <div class="page-narrow">
   <header class="page-header">
-    <h1>文章</h1>
-    <p>共 {posts.length} 篇，按发布时间倒序。</p>
+    <h1>{TEXT.posts.title}</h1>
+    <p>{subLine}</p>
   </header>
 
   {

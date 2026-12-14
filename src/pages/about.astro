@@ -12,7 +12,7 @@
  * Now 区和时间线属于「随手改」的内容，直接写在这里的常量里。
  */
 import BaseLayout from '../layouts/BaseLayout.astro';
-import { SITE, formatDate, daysSince } from '../config';
+import { SITE, TEXT, formatDate, daysSince } from '../config';
 import { getSortedPosts } from '../utils/posts';
 import { getSortedNotes } from '../utils/notes';
 
@@ -122,7 +122,7 @@ const initial = avatarText || SITE.author.charAt(0);
   {latestDate && <p class="now__update">站点最后更新于 {formatDate(latestDate)}</p>}
 
   <!-- 3. 时间线 -->
-  <h2 class="about-head">这里发生过的事</h2>
+  <h2 class="about-head">{TEXT.about.timelineTitle}</h2>
   <ol class="tl">
     {
       timeline.map((t) => (
@@ -142,9 +142,9 @@ const initial = avatarText || SITE.author.charAt(0);
   </ol>
 
   <!-- 4. 联系 -->
-  <h2 class="about-head">找到我</h2>
+  <h2 class="about-head">{TEXT.about.contactTitle}</h2>
   <div class="contact">
-    <p>文章和说说下面都能留言。想私下说也可以发邮件，我看到会回。</p>
+    <p>{TEXT.about.contactNote}</p>
     <ul class="contact__list">
       {
         social.email && (
@@ -176,7 +176,7 @@ const initial = avatarText || SITE.author.charAt(0);
   </div>
 
   <blockquote class="about-quote">
-    <p>积少成多，滴水穿石。</p>
+    <p>{TEXT.about.quote}</p>
   </blockquote>
 </BaseLayout>
 
