@@ -300,10 +300,30 @@ function cleanAfterwork(input) {
     if (name && !artists.includes(name)) artists.push(name);
   }
 
+  // 网易云抓来的歌（首页暂时只读 artists / desc，这里留着备用）
+  const tracks = [];
+  for (const t of Array.isArray(d.listening?.tracks) ? d.listening.tracks : []) {
+    const name = String(t?.name || '').trim().slice(0, 80);
+    if (!name) continue;
+    tracks.push({
+      id: String(t?.id || '').slice(0, 30),
+      name,
+      artist: String(t?.artist || '').slice(0, 60),
+      album: String(t?.album || '').slice(0, 60),
+      cover: String(t?.cover || '').slice(0, 220),
+      url: String(t?.url || '').slice(0, 220),
+    });
+    if (tracks.length >= 20) break;
+  }
+
   // 不再写 reading：在读的书已经并入 src/data/books.json
   return {
     playing: { games },
-    listening: { desc: String(d.listening?.desc || '').trim().slice(0, 80), artists },
+    listening: {
+      desc: String(d.listening?.desc || '').trim().slice(0, 80),
+      artists,
+      ...(tracks.length ? { tracks } : {}),
+    },
   };
 }
 
@@ -1480,6 +1500,132 @@ async function handleCommentAction(payload) {
   return { ok: true, done, count: done.length };
 }
 
+/* ------------------------------------------------------------------ */
+/* 网易云：公开歌单（免登录）+ 最近播放（需要本地 Cookie）              */
+/* ------------------------------------------------------------------ */
+
+const MUSIC_FILE = path.join(ROOT, '.studio-music.json');
+const NETEASE_HEADERS = {
+  'user-agent':
+    'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0 Safari/537.36',
+  referer: 'https://music.163.com/',
+};
+
+async function readMusicCookie() {
+  try {
+    const obj = JSON.parse(await fs.readFile(MUSIC_FILE, 'utf8'));
+    return String(obj?.cookie || '').trim();
+  } catch {
+    return '';
+  }
+}
+
+async function handleMusicSave(payload) {
+  const cookie = String(payload?.cookie || '')
+    .replace(/\s+/g, '')
+    .slice(0, 800);
+  if (!cookie) {
+    await fs.rm(MUSIC_FILE, { force: true });
+    return { ok: true, hasCookie: false };
+  }
+  await fs.writeFile(MUSIC_FILE, JSON.stringify({ cookie }, null, 2), 'utf8');
+  return { ok: true, hasCookie: true };
+}
+
+function neteaseUserId(input) {
+  const s = String(input || '').trim();
+  if (!s) throw new Error('先填网易云主页链接或用户 ID');
+  const m = s.match(/[?&]id=(\d+)/) || s.match(/user\/(\d+)/) || s.match(/(\d{5,})/);
+  if (!m) throw new Error('链接里没找到用户 ID，直接填个人主页地址或数字 ID 都行');
+  return m[1];
+}
+
+async function neteaseApi(pathname, { cookie = '' } = {}) {
+  const res = await fetch(`https://music.163.com${pathname}`, {
+    headers: { ...NETEASE_HEADERS, ...(cookie ? { cookie } : {}) },
+    signal: AbortSignal.timeout(14000),
+  });
+  const text = await res.text();
+  if (!res.ok) throw new Error(`网易云 HTTP ${res.status}`);
+  try {
+    return JSON.parse(text);
+  } catch {
+    throw new Error('网易云返回的不是 JSON，可能被拦了，稍后再试');
+  }
+}
+
+const ntArtist = (s) => (s.ar || s.artists || []).map((a) => a.name).join(' / ');
+
+function mapNeteaseTrack(raw) {
+  const s = raw.song || raw;
+  return {
+    id: String(s.id || ''),
+    name: String(s.name || '').trim(),
+    artist: ntArtist(s),
+    album: String((s.al || s.album || {}).name || ''),
+    cover: String((s.al || s.album || {}).picUrl || '').replace(/\?.*$/, ''),
+    url: s.id ? `https://music.163.com/song?id=${s.id}` : '',
+    playCount: Number(raw.playCount || 0) || 0,
+  };
+}
+
+async function neteasePlaylists(input) {
+  const uid = neteaseUserId(input);
+  const data = await neteaseApi(`/api/user/playlist?uid=${uid}&limit=60&offset=0`);
+  if (data.code !== 200) throw new Error(`网易云返回 ${data.code}：${data.msg || '读不到这个用户'}`);
+  const playlists = (data.playlist || []).map((p) => ({
+    id: String(p.id),
+    name: String(p.name || ''),
+    count: Number(p.trackCount || 0),
+    cover: String(p.coverImgUrl || '').replace(/\?.*$/, ''),
+    creator: String((p.creator || {}).nickname || ''),
+  }));
+  return { uid, playlists };
+}
+
+async function neteasePlaylistTracks(playlistId, limit = 20, cookie = '') {
+  const id = String(playlistId || '').replace(/\D/g, '');
+  if (!id) throw new Error('缺少歌单 ID');
+  const cap = Math.max(1, Math.min(50, limit));
+
+  // 有登录态就整单取，没有登录态只能读到详情里露出的前几首
+  if (cookie) {
+    try {
+      const all = await neteaseApi(`/api/playlist/track/all?id=${id}&limit=${cap}&offset=0`, { cookie });
+      if (all.code === 200 && Array.isArray(all.songs) && all.songs.length) {
+        return { playlist: { id, name: all.name || '', count: all.songs.length }, tracks: all.songs.map(mapNeteaseTrack) };
+      }
+    } catch {
+      /* 退回详情接口 */
+    }
+  }
+
+  const data = await neteaseApi(`/api/v6/playlist/detail?id=${id}&n=1000&s=8`);
+  if (data.code !== 200) throw new Error(`网易云返回 ${data.code}`);
+  const pl = data.playlist || {};
+  const tracks = (pl.tracks || []).slice(0, cap).map(mapNeteaseTrack);
+  return {
+    playlist: { id, name: pl.name || '', count: pl.trackCount || tracks.length },
+    tracks,
+    limited: tracks.length < cap,
+  };
+}
+
+async function neteaseRecentTracks(input, cookie, limit = 20) {
+  const uid = neteaseUserId(input);
+  if (!cookie) return { ok: false, needCookie: true, uid };
+  const data = await neteaseApi(`/api/v1/play/record?uid=${uid}&type=1`, { cookie });
+  if (data.code !== 200) {
+    const msg = data.code === -2 ? 'Cookie 过期或没权限，重新从浏览器里复制一份 MUSIC_U' : `网易云返回 ${data.code}`;
+    throw new Error(msg);
+  }
+  const week = data.allData || data.weekData || [];
+  const tracks = week.slice(0, Math.max(1, Math.min(50, limit))).map(mapNeteaseTrack);
+  return { ok: true, uid, tracks };
+}
+
+/* ------------------------------------------------------------------ */
+
 const server = http.createServer(async (req, res) => {
   const url = new URL(req.url, `http://${HOST}:${PORT}`);
   const p = url.pathname;
@@ -1581,6 +1727,35 @@ const server = http.createServer(async (req, res) => {
     }
     if (req.method === 'POST' && p === '/api/comments/action') {
       return json(res, 200, await handleCommentAction(await readJson(req)));
+    }
+
+    /* 网易云 · 在听 */
+    if (req.method === 'GET' && p === '/api/music') {
+      const cookie = await readMusicCookie();
+      return json(res, 200, { hasCookie: Boolean(cookie), cookieTail: cookie ? cookie.slice(-6) : '' });
+    }
+    if (req.method === 'POST' && p === '/api/music') {
+      return json(res, 200, await handleMusicSave(await readJson(req)));
+    }
+    if (req.method === 'GET' && p === '/api/netease') {
+      const mode = url.searchParams.get('mode') || 'playlists';
+      if (mode === 'playlists') {
+        return json(res, 200, await neteasePlaylists(url.searchParams.get('id')));
+      }
+      if (mode === 'tracks') {
+        const cookie = (await readMusicCookie()) || '';
+        return json(
+          res,
+          200,
+          await neteasePlaylistTracks(url.searchParams.get('playlist'), Number(url.searchParams.get('limit')) || 20, cookie)
+        );
+      }
+      if (mode === 'record') {
+        const cookie = url.searchParams.get('cookie') || (await readMusicCookie());
+        const out = await neteaseRecentTracks(url.searchParams.get('id'), cookie, 20);
+        return json(res, 200, out);
+      }
+      return json(res, 400, { error: `不认识的 mode：${mode}` });
     }
 
     if (req.method === 'GET' && p === '/api/books') {

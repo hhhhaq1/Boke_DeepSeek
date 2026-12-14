@@ -46,3 +46,4 @@ pnpm-debug.log*
 
 # 写作台本地 GitHub token（Issues 读写，勿入库）
 .studio-token.json
+.studio-music.json

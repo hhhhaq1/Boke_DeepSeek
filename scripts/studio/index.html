@@ -29,20 +29,26 @@
     </div>
 
     <nav class="nav" id="nav">
-      <span class="nav__label">内容</span>
       <a class="nav__item" data-view="overview" href="#overview">概览</a>
-      <a class="nav__item" data-view="compose" data-type="note" href="#compose">说说</a>
-      <a class="nav__item" data-view="compose" data-type="post" href="#compose">文章</a>
-      <button class="nav__item" id="btnLibrary" type="button" title="内容库（Ctrl+K）">内容库</button>
-      <button class="nav__item" id="btnBooks" type="button" title="书架：加书 / 进度 / 感悟 / 豆瓣查询">书架</button>
 
-      <span class="nav__label">站点</span>
-      <a class="nav__item" data-view="text" href="#text">页面文案</a>
-      <a class="nav__item" data-view="images" href="#images">图片</a>
+      <span class="nav__label">发布</span>
+      <a class="nav__item" data-view="compose" data-type="note" href="#compose">写说说</a>
+      <a class="nav__item" data-view="compose" data-type="post" href="#compose">写文章</a>
+      <a class="nav__item" data-view="books" data-book-new="1" href="#books">加一本书</a>
+
+      <span class="nav__label">管理</span>
+      <a class="nav__item" data-view="books" href="#books">书架</a>
+      <a class="nav__item" data-view="list" data-list="note" href="#list">说说</a>
+      <a class="nav__item" data-view="list" data-list="post" href="#list">文章</a>
       <a class="nav__item" data-view="comments" href="#comments">
         评论<i class="nav__badge" id="navCmtBadge" hidden>0</i>
       </a>
-      <button class="nav__item" id="btnSite" type="button" title="站点配置：说说分类、在玩 / 在听">设置</button>
+      <a class="nav__item" data-view="content" href="#content">内容块</a>
+
+      <span class="nav__label">设置</span>
+      <a class="nav__item" data-view="settings" href="#settings">站点与首页</a>
+
+      <button class="nav__item" id="btnLibrary" type="button" title="内容库（Ctrl+K）">内容库</button>
     </nav>
 
     <div class="side__foot">
@@ -127,7 +133,13 @@
 
         <div class="field">
           <label for="fDate" id="dateLabel">时间</label>
-          <input id="fDate" type="datetime-local" />
+          <input id="fDate" class="date-input" type="datetime-local" />
+          <div class="date-quickrow">
+            <button class="linkbtn" type="button" data-date-quick="now">现在</button>
+            <button class="linkbtn" type="button" data-date-quick="morning">今天 08:00</button>
+            <button class="linkbtn" type="button" data-date-quick="tonight">今天 23:00</button>
+            <button class="linkbtn" type="button" data-date-quick="yesterday">昨天同一时刻</button>
+          </div>
         </div>
 
         <div class="field">
@@ -269,71 +281,97 @@
 
       <div class="stats" id="ovStats"></div>
 
-      <div class="two">
-        <div class="card">
-          <div class="card__head">
-            <h2>待处理评论</h2>
-            <a class="card__more" href="#comments" data-view="comments">全部 →</a>
-          </div>
-          <div class="cmt-list" id="ovCmtList"></div>
-        </div>
+      <div class="ov-cols">
         <div class="col">
           <div class="card">
-            <div class="card__head"><h2>最近发布</h2><span id="ovBranch">—</span></div>
+            <div class="card__head">
+              <h2>待处理评论</h2>
+              <a class="card__more" href="#comments" data-view="comments">全部 →</a>
+            </div>
+            <div class="cmt-list" id="ovCmtList"></div>
+          </div>
+
+          <div class="card">
+            <div class="card__head">
+              <h2>书架 · 在读</h2>
+              <a class="card__more" href="#books" data-view="books">书架 →</a>
+            </div>
+            <div id="ovBooks"></div>
+          </div>
+
+          <div class="card">
+            <div class="card__head">
+              <h2>最近说说</h2>
+              <a class="card__more" href="#list" data-view="list" data-list="note">管理 →</a>
+            </div>
+            <div id="ovNotes"></div>
+          </div>
+        </div>
+
+        <div class="col">
+          <div class="card">
+            <div class="card__head"><h2>最近提交</h2><span id="ovBranch">—</span></div>
             <div id="ovCommits"></div>
           </div>
           <div class="card">
-            <div class="card__head"><h2>快捷</h2><span>常用入口</span></div>
+            <div class="card__head"><h2>快捷入口</h2><span>常用操作</span></div>
             <div class="quick" id="ovQuick"></div>
+          </div>
+          <div class="card">
+            <div class="statusline" id="ovStatus"></div>
           </div>
         </div>
       </div>
+    </div>
+  </section>
 
-      <div class="card">
-        <div class="card__head">
-          <h2>最近的说说</h2>
-          <a class="card__more" href="#compose" data-view="compose" data-type="note">写一条 →</a>
+  <!-- ============ 管理 · 说说 / 文章 列表 ============ -->
+  <section class="view view--page" data-view="list" hidden>
+    <div class="page">
+      <div class="p-head">
+        <div>
+          <h1 id="listTitle">说说</h1>
+          <p id="listSub">—</p>
         </div>
-        <div id="ovNotes"></div>
+        <div class="p-head__acts">
+          <button class="btn btn--ghost" id="btnListRefresh" type="button">刷新</button>
+          <button class="btn btn--primary" id="btnListNew" type="button">＋ 新建</button>
+        </div>
       </div>
-
       <div class="card">
-        <div class="statusline" id="ovStatus"></div>
+        <div class="filters">
+          <input id="listSearch" class="search-input" type="search" placeholder="搜标题 / 分类 / 日期 / 文件名" />
+          <div class="tabs tabs--inline">
+            <button class="chip is-active" data-list-tab="note" type="button">说说</button>
+            <button class="chip" data-list-tab="post" type="button">文章</button>
+          </div>
+        </div>
+        <div class="libpage" id="listRows"></div>
       </div>
     </div>
   </section>
 
-  <!-- ============ 页面文案 ============ -->
-  <section class="view view--page" data-view="text" hidden>
+  <!-- ============ 内容块（页面文案 / 图片） ============ -->
+  <section class="view view--page" data-view="content" hidden>
     <div class="page">
       <div class="p-head">
         <div>
-          <h1>页面文案</h1>
-          <p>改完保存，发布后站点重新构建生效 · 数据在 src/data/site-text.json</p>
+          <h1>内容块</h1>
+          <p>站点上的固定文字和图片：页面文案改文字，图片页换头像 / 背景 / 配图</p>
         </div>
         <div class="p-head__acts">
           <button class="btn btn--ghost" id="btnTextReset" type="button">还原改动</button>
-          <button class="btn" id="btnTextSave" type="button">保存</button>
+          <button class="btn" id="btnTextSave" type="button">保存文案</button>
           <button class="btn btn--primary" id="btnTextPublish" type="button">保存并发布</button>
+          <button class="btn" id="btnImgRefresh" type="button">刷新图片</button>
         </div>
       </div>
-      <div id="textForm"></div>
-    </div>
-  </section>
-
-  <!-- ============ 图片 ============ -->
-  <section class="view view--page" data-view="images" hidden>
-    <div class="page">
-      <div class="p-head">
-        <div>
-          <h1>图片</h1>
-          <p>头像、日 / 夜背景图、各栏目配图 · 上传即落地到 public/images/</p>
-        </div>
-        <div class="p-head__acts">
-          <button class="btn" id="btnImgRefresh" type="button">刷新</button>
-        </div>
+      <div class="tabs tabs--inline sec-tabs">
+        <button class="chip is-active" data-content-tab="text" type="button">页面文案</button>
+        <button class="chip" data-content-tab="images" type="button">图片</button>
       </div>
-      <div id="imgForm"></div>
+      <div id="textForm" data-pane="text"></div>
+      <div id="imgForm" data-pane="images" hidden></div>
     </div>
   </section>
 
@@ -418,13 +456,15 @@
   <div class="library library--site" role="dialog" aria-label="站点配置">
     <div class="library__head library__head--site">
       <div>
-        <h2 class="site__title">站点配置</h2>
-        <p class="site__sub">在玩 / 在听 · 说说分类标签（书籍去「书架」面板）</p>
+        <h2 class="site__title">设置</h2>
+        <p class="site__sub">首页模块（在玩 / 在听）· 说说分类标签 · 站点固定文字去「内容块」</p>
       </div>
       <button id="btnSiteClose" class="iconbtn" type="button" title="关闭（Esc）">✕</button>
     </div>
 
     <div class="site__body" id="siteBody">
+
+      <div class="sec-line">首页 · 下班后清单</div>
 
       <section class="site-block">
         <div class="site-block__head">
@@ -438,7 +478,7 @@
       <section class="site-block">
         <div class="site-block__head">
           <h3>在听</h3>
-          <span class="site-block__hint">歌单描述一句话，歌手用逗号分隔</span>
+          <span class="site-block__hint">描述一句话，歌手用逗号分隔；也可以从网易云自动抓</span>
         </div>
         <div class="site-rows">
           <div class="site-row site-row--stack">
@@ -452,13 +492,42 @@
         </div>
       </section>
 
+      <div class="sec-line">说说分类标签</div>
+
       <section class="site-block">
         <div class="site-block__head">
-          <h3>说说分类标签</h3>
+          <h3>分类</h3>
           <span class="site-block__hint">顺序就是筛选栏的顺序，颜色只用来画小圆点</span>
         </div>
         <div id="siteCats" class="site-rows"></div>
         <button id="btnAddCat" class="btn btn--ghost btn--sm" type="button">+ 加一个分类</button>
+      </section>
+
+      <div class="sec-line">网易云 · 自动抓取最近在听</div>
+
+      <section class="site-block">
+        <div class="site-block__head">
+          <h3>数据来源</h3>
+          <span class="site-block__hint">填主页链接或用户 ID 即可；想抓「最近播放」还得加一个 Cookie</span>
+        </div>
+        <div class="site-rows">
+          <div class="site-row">
+            <label class="site-row__label" for="siteInput">主页 / ID</label>
+            <input id="siteNeteaseUser" type="text" placeholder="https://music.163.com/user/?id=xxxxxx 或直接填数字 ID" />
+            <button class="btn btn--ghost btn--sm" id="btnNeteasePlaylists" type="button">读歌单</button>
+            <button class="btn btn--ghost btn--sm" id="btnNeteaseRecord" type="button">读最近播放</button>
+          </div>
+          <div class="site-row site-row--stack">
+            <label class="site-row__label" for="siteNeteaseCookie">Cookie（可选）</label>
+            <input id="siteNeteaseCookie" type="text" placeholder="MUSIC_U=…（只存本地 .studio-music.json，不进仓库）" />
+          </div>
+        </div>
+        <div id="neteaseHint" class="hintline">抓到的歌会列在下面，勾选后写进「在听」。</div>
+        <div id="neteaseTracks" class="nt-list"></div>
+        <div class="nt-acts" id="neteaseActs" hidden>
+          <button class="btn btn--sm" id="btnNeteaseAll" type="button">全选前 20</button>
+          <button class="btn btn--primary btn--sm" id="btnNeteaseApply" type="button">写进「在听」</button>
+        </div>
       </section>
 
     </div>
@@ -548,7 +617,9 @@
               <input id="bkProgress" type="number" min="0" max="100" step="1" /><span>%</span>
             </label>
             <label class="book-label book-label--inline" for="bkFinishedAt" id="bkFinishedLabel">读完于</label>
-            <input id="bkFinishedAt" class="site-input site-input--sm" type="date" />
+            <input id="bkFinishedAt" class="site-input site-input--date" type="date" />
+            <button class="linkbtn date-quick" type="button" data-bk-date="today">今天</button>
+            <button class="linkbtn date-quick" type="button" data-bk-date="last-year">去年今天</button>
           </div>
 
           <div class="book-row">

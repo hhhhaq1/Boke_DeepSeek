@@ -24,6 +24,8 @@ const SETTINGS_KEY = 'studio-settings';
 
 const pad = (n) => String(n).padStart(2, '0');
 
+const dateKey = (d = new Date()) => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+
 function nowLocal() {
   const d = new Date();
   return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}`;
@@ -992,6 +994,14 @@ async function openSite() {
     siteState.games = data.afterwork?.playing?.games || [];
     $('siteListenDesc').value = data.afterwork?.listening?.desc || '';
     $('siteListenArtists').value = (data.afterwork?.listening?.artists || []).join(', ');
+    const savedTracks = data.afterwork?.listening?.tracks || [];
+    ntState.tracks = savedTracks.length ? savedTracks : [];
+    ntState.picked = new Set(ntState.tracks.map((t) => t.id));
+    renderNtTracks();
+    if (ntState.tracks.length) {
+      $('neteaseHint').textContent = `当前「在听」里存了 ${ntState.tracks.length} 首歌`;
+    }
+    readStoredCookie();
     renderSite();
     $('siteHint').textContent = '改完点保存，再点发布才会提交到仓库';
   } catch (err) {
@@ -1026,6 +1036,7 @@ async function saveSite(publish) {
       listening: {
         desc: $('siteListenDesc').value.trim(),
         artists: splitTags($('siteListenArtists').value),
+        tracks: ntState.tracks.filter((t) => ntState.picked.has(t.id)).slice(0, 20),
       },
     },
   };
@@ -1170,6 +1181,8 @@ function renderBookForm() {
   $('bkDoubanLink').innerHTML = b.douban
     ? `<a href="${escapeHtml(b.douban)}" target="_blank" rel="noopener">豆瓣条目 ↗</a>`
     : '';
+  // 豆瓣查询框跟着这本书走：有链接就显示链接，没有就显示书名
+  $('bkQuery').value = b.douban || b.title || '';
   $('bkResults').innerHTML = '';
   renderBookCover();
   syncBookStatusUI();
@@ -1182,6 +1195,9 @@ function syncBookStatusUI() {
   $('bkProgress').parentElement.hidden = finished;
   $('bkFinishedLabel').hidden = !finished;
   $('bkFinishedAt').hidden = !finished;
+  document.querySelectorAll('[data-bk-date]').forEach((b) => {
+    b.hidden = !finished;
+  });
 }
 
 /** 把表单读回选中的那本书 */
@@ -1227,7 +1243,8 @@ function addBook() {
   bkHint('填书名就行，其他可以点「查询」让豆瓣自动补');
 }
 
-async function openBooks() {
+async function openBooks({ fresh = false } = {}) {
+  if ($('bookOverlay').classList.contains('is-open') && !fresh) return;
   readBookForm();
   $('bookOverlay').classList.add('is-open');
   bkHint('读取中…');
@@ -1238,6 +1255,7 @@ async function openBooks() {
     renderBookList();
     renderBookForm();
     bkHint('改完点保存，再点发布才会提交到仓库');
+    if (fresh) addBook();
   } catch (err) {
     bkHint(`读取失败：${err.message}`);
   }
@@ -1429,7 +1447,6 @@ function bind() {
     if (e.target === $('overlay')) closeLibrary();
   });
 
-  $('btnSite').addEventListener('click', openSite);
   $('btnSiteClose').addEventListener('click', closeSite);
   $('siteOverlay').addEventListener('click', (e) => {
     if (e.target === $('siteOverlay')) closeSite();
@@ -1461,7 +1478,6 @@ function bind() {
   });
 
   /* 书架面板 */
-  $('btnBooks').addEventListener('click', openBooks);
   $('btnBookClose').addEventListener('click', closeBooks);
   $('bookOverlay').addEventListener('click', (e) => {
     if (e.target === $('bookOverlay')) closeBooks();
@@ -1732,9 +1748,12 @@ function bind() {
 const VIEW_TITLE = {
   overview: '概览',
   compose: '写内容',
-  text: '页面文案',
-  images: '图片',
+  list: '管理',
+  content: '内容块',
   comments: '评论管理',
+  books: '书架',
+  settings: '设置',
+  library: '内容库',
 };
 
 const TEXT_SECTIONS = [
@@ -1789,8 +1808,28 @@ const TEXT_SECTIONS = [
 ];
 
 function setView(name, { silent = false } = {}) {
-  const view = name === 'compose' ? 'compose' : name;
+  const virtual = name === 'books' || name === 'settings' || name === 'library';
+  if (virtual) {
+    // 书架 / 设置 / 内容库还是原来的弹层，只负责高亮导航，不切主视图
+    state.view = state.view || 'overview';
+    document.querySelectorAll('#nav .nav__item[data-view]').forEach((a) => {
+      a.classList.toggle('is-on', a.dataset.view === name && !a.dataset.bookNew);
+    });
+    $('viewTitle').textContent = VIEW_TITLE[name] || $('viewTitle').textContent;
+    if (!silent) history.replaceState(null, '', '#' + name);
+    if (name === 'books') openBooks();
+    if (name === 'settings') openSite();
+    if (name === 'library') openLibrary();
+    return;
+  }
+
+  const view = name;
   state.view = view;
+
+  ['bookOverlay', 'siteOverlay', 'overlay'].forEach((id) => {
+    const el = $(id);
+    if (el) el.classList.remove('is-open');
+  });
 
   document.querySelectorAll('.view').forEach((v) => {
     v.hidden = v.dataset.view !== view;
@@ -1798,7 +1837,10 @@ function setView(name, { silent = false } = {}) {
 
   document.querySelectorAll('#nav .nav__item[data-view]').forEach((a) => {
     const on =
-      a.dataset.view === view && (view !== 'compose' || !a.dataset.type || a.dataset.type === state.type);
+      a.dataset.view === view &&
+      (view !== 'compose' || !a.dataset.type || a.dataset.type === state.type) &&
+      (view !== 'list' || !a.dataset.list || a.dataset.list === listState.type) &&
+      !a.dataset.bookNew;
     a.classList.toggle('is-on', on);
   });
 
@@ -1810,8 +1852,8 @@ function setView(name, { silent = false } = {}) {
   if (!silent) history.replaceState(null, '', '#' + view);
 
   if (view === 'overview') renderOverview();
-  if (view === 'text') openText();
-  if (view === 'images') openImages();
+  if (view === 'list') openListView();
+  if (view === 'content') openContent();
   if (view === 'comments') openComments();
 }
 
@@ -1898,6 +1940,7 @@ async function renderOverview() {
   $('ovBranch').textContent = git.branch || 'main';
   $('ovCommits').innerHTML = (git.recent || []).length
     ? git.recent
+        .slice(0, 4)
         .map(
           (c) =>
             `<div class="list-row"><span>${escapeHtml(c.sha)}</span><b>${escapeHtml(c.subject)}</b><em>${escapeHtml(
@@ -1907,23 +1950,38 @@ async function renderOverview() {
         .join('')
     : '<p class="cmt-empty">还没有提交记录。</p>';
 
+  const readingBooks = books.filter((b) => b.status !== 'finished');
+  $('ovBooks').innerHTML = readingBooks.length
+    ? readingBooks
+        .slice(0, 3)
+        .map(
+          (b) => `<div class="list-row"><span>${escapeHtml(b.author || '—')}</span><b>${escapeHtml(
+            b.title
+          )}</b><em>${b.progress || 0}%</em></div>`
+        )
+        .join('')
+    : '<p class="cmt-empty">没有在读的书。</p>';
+
   $('ovQuick').innerHTML = [
-    ['写说说', '#compose', 'note'],
-    ['写文章', '#compose', 'post'],
-    ['加一本书', '#books', ''],
-    ['改页面文案', '#text', ''],
-    ['管评论', '#comments', ''],
-    ['传图片', '#images', ''],
+    ['写说说', 'compose', 'note'],
+    ['写文章', 'compose', 'post'],
+    ['加一本书', 'books', 'new'],
+    ['内容块', 'content', ''],
+    ['管理评论', 'comments', ''],
+    ['管理列表', 'list', 'note'],
   ]
-    .map(
-      ([label, view, type]) =>
-        `<a href="${view}" data-view="${view.replace('#', '')}"${type ? ` data-type="${type}"` : ''}>✦ <b>${label}</b></a>`
-    )
+    .map(([label, view, extra]) => {
+      const attrs = [`data-view="${view}"`];
+      if (extra === 'note' || extra === 'post') attrs.push(`data-type="${extra}"`);
+      if (extra === 'new') attrs.push('data-book-new="1"');
+      if (view === 'list') attrs.push('data-list="note"');
+      return `<a href="#${view}" ${attrs.join(' ')}>✦ <b>${label}</b></a>`;
+    })
     .join('');
 
   $('ovNotes').innerHTML = notes.length
     ? notes
-        .slice(0, 4)
+        .slice(0, 6)
         .map((n) => {
           const main = String(n.summary || n.title || '').slice(0, 40) || n.filename;
           const tag = n.draft ? '草稿' : n.category && n.category !== main ? n.category : '说说';
@@ -1944,6 +2002,242 @@ async function renderOverview() {
     .map(([k, v]) => `<div><em>${k}</em><b>${escapeHtml(String(v))}</b></div>`)
     .join('');
 }
+
+/* ---------------- 管理 · 说说 / 文章 列表 ---------------- */
+
+const listState = { type: 'note', q: '' };
+
+function listItems(type) {
+  const rows = (state.items?.[type] || []).slice();
+  rows.sort((a, b) => String(b.pubDate).localeCompare(String(a.pubDate)));
+  return rows;
+}
+
+async function openListView(type) {
+  if (type === 'note' || type === 'post') listState.type = type;
+  if (!state.items || (state.items.note.length === 0 && state.items.post.length === 0)) {
+    try {
+      await refreshList();
+    } catch {
+      /* 忽略 */
+    }
+  }
+  document.querySelectorAll('[data-list-tab]').forEach((b) => {
+    b.classList.toggle('is-active', b.dataset.listTab === listState.type);
+  });
+  $('listTitle').textContent = listState.type === 'note' ? '说说管理' : '文章管理';
+  $('btnListNew').textContent = listState.type === 'note' ? '＋ 写说说' : '＋ 写文章';
+  renderListRows();
+}
+
+function renderListRows() {
+  const type = listState.type;
+  const q = listState.q.trim().toLowerCase();
+  const all = listItems(type);
+  const rows = all.filter((it) => {
+    if (!q) return true;
+    return `${it.title} ${it.summary} ${it.pubDate} ${it.filename} ${it.category || ''}`
+      .toLowerCase()
+      .includes(q);
+  });
+
+  $('listSub').textContent = `${all.length} 条${type === 'note' ? '说说' : '文章'}${q ? ` · 命中 ${rows.length}` : ''}`;
+
+  if (!rows.length) {
+    $('listRows').innerHTML = `<p class="cmt-empty">${q ? '没有匹配的内容' : '还没有内容，点右上角新建。'}</p>`;
+    return;
+  }
+
+  $('listRows').innerHTML = rows
+    .map((it) => {
+      const title = it.type === 'post' ? it.title || it.filename : it.summary || it.title || it.filename;
+      const bits = [it.pubDate || '—', it.filename];
+      if (it.type === 'note' && it.imageCount) bits.push(`${it.imageCount} 张图`);
+      return `<div class="libpage__row" data-type="${it.type}" data-file="${escapeHtml(it.filename)}">
+        <div class="libpage__main">
+          <div class="libpage__title">${escapeHtml(title)}${it.draft ? '<span class="lib-row__draft">草稿</span>' : ''}</div>
+          <div class="libpage__sub">${escapeHtml(bits.join(' · '))}</div>
+        </div>
+        <div class="libpage__ops">
+          <button class="btn btn--sm" type="button" data-open="${escapeHtml(it.filename)}" data-type="${it.type}">编辑</button>
+          <button class="linkbtn linkbtn--danger" type="button" data-remove="${escapeHtml(it.filename)}" data-type="${
+            it.type
+          }">删除</button>
+        </div>
+      </div>`;
+    })
+    .join('');
+}
+
+/* ---------------- 内容块：页面文案 + 图片 ---------------- */
+
+async function openContent() {
+  const tab = state.contentTab === 'images' ? 'images' : 'text';
+  document.querySelectorAll('[data-content-tab]').forEach((b) => {
+    b.classList.toggle('is-active', b.dataset.contentTab === tab);
+  });
+  document.querySelectorAll('#textForm, #imgForm').forEach((pane) => {
+    pane.hidden = pane.dataset.pane !== tab;
+  });
+  $('btnTextReset').hidden = tab !== 'text';
+  $('btnTextSave').hidden = tab !== 'text';
+  $('btnTextPublish').hidden = tab !== 'text';
+  $('btnImgRefresh').hidden = tab !== 'images';
+  if (tab === 'images') await openImages();
+  else await openText();
+}
+
+/* ---------------- 设置 · 网易云 ---------------- */
+
+const ntState = { tracks: [], picked: new Set(), playlists: [], uid: '' };
+
+function ntTrackRow(t) {
+  const on = ntState.picked.has(t.id);
+  return `<label class="nt-row${on ? ' is-on' : ''}" data-nt-id="${t.id}">
+    <input type="checkbox" ${on ? 'checked' : ''} data-nt-pick="${t.id}" />
+    ${t.cover ? `<img src="${escapeHtml(t.cover)}" alt="" loading="lazy" />` : '<i class="nt-cover-none">♪</i>'}
+    <span class="nt-meta">
+      <b>${escapeHtml(t.name)}</b>
+      <em>${escapeHtml(t.artist)}${t.album ? ` · ${escapeHtml(t.album)}` : ''}${t.playCount ? ` · 播放 ${t.playCount} 次` : ''}</em>
+    </span>
+    ${t.url ? `<a class="nt-link" href="${escapeHtml(t.url)}" target="_blank" rel="noopener">↗</a>` : ''}
+  </label>`;
+}
+
+function renderNtTracks() {
+  $('neteaseTracks').innerHTML = ntState.tracks.length
+    ? ntState.tracks.map(ntTrackRow).join('')
+    : '';
+  $('neteaseActs').hidden = ntState.tracks.length === 0;
+}
+
+function analyzeNtTracks(tracks) {
+  const artists = new Map();
+  tracks.forEach((t) => {
+    String(t.artist || '')
+      .split(' / ')
+      .forEach((a) => {
+        const name = a.trim();
+        if (!name) return;
+        artists.set(name, (artists.get(name) || 0) + 1);
+      });
+  });
+  const top = [...artists.entries()].sort((a, b) => b[1] - a[1]);
+  const hot = top.slice(0, 4).map(([n]) => n);
+  return { artists: hot, unique: artists.size };
+}
+
+async function loadNeteasePlaylists() {
+  const id = $('siteNeteaseUser').value.trim();
+  if (!id) {
+    $('neteaseHint').textContent = '先填网易云主页链接或用户 ID';
+    return;
+  }
+  $('neteaseHint').textContent = '正在读歌单…';
+  try {
+    const data = await api(`/api/netease?mode=playlists&id=${encodeURIComponent(id)}`);
+    ntState.uid = data.uid;
+    ntState.playlists = data.playlists || [];
+    if (!ntState.playlists.length) {
+      $('neteaseHint').textContent = '这个用户没有公开歌单（或者歌单全是私密的）';
+      return;
+    }
+    $('neteaseHint').textContent = `读到 ${ntState.playlists.length} 个歌单，点一个取前 20 首：`;
+    $('neteaseTracks').innerHTML = ntState.playlists
+      .slice(0, 12)
+      .map(
+        (p) => `<button class="nt-pl" type="button" data-nt-pl="${p.id}">
+          ${p.cover ? `<img src="${escapeHtml(p.cover)}" alt="" loading="lazy" />` : '<i class="nt-cover-none">♪</i>'}
+          <span><b>${escapeHtml(p.name)}</b><em>${p.count} 首</em></span>
+        </button>`
+      )
+      .join('');
+    $('neteaseActs').hidden = true;
+  } catch (err) {
+    $('neteaseHint').textContent = `读歌单失败：${err.message}`;
+  }
+}
+
+async function loadNeteasePlaylistTracks(playlistId) {
+  $('neteaseHint').textContent = '正在取歌单里的歌…';
+  try {
+    const data = await api(`/api/netease?mode=tracks&playlist=${encodeURIComponent(playlistId)}&limit=20`);
+    ntState.tracks = data.tracks || [];
+    ntState.picked = new Set(ntState.tracks.slice(0, 20).map((t) => t.id));
+    renderNtTracks();
+    $('neteaseHint').textContent = data.limited
+      ? `「${data.playlist?.name || '歌单'}」只读到 ${ntState.tracks.length} 首（没登录态，网易云只放前几首）；填上 Cookie 就能读满 20 首`
+      : `「${data.playlist?.name || '歌单'}」前 ${ntState.tracks.length} 首，勾选后写进「在听」`;
+  } catch (err) {
+    $('neteaseHint').textContent = `取歌失败：${err.message}`;
+  }
+}
+
+async function loadNeteaseRecord() {
+  const id = $('siteNeteaseUser').value.trim();
+  if (!id) {
+    $('neteaseHint').textContent = '先填网易云主页链接或用户 ID';
+    return;
+  }
+  const cookie = $('siteNeteaseCookie').value.trim() || (await readStoredCookie());
+  $('neteaseHint').textContent = '正在读最近播放…';
+  try {
+    const data = await api(`/api/netease?mode=record&id=${encodeURIComponent(id)}&cookie=${encodeURIComponent(cookie)}`);
+    if (data.needCookie) {
+      $('neteaseHint').textContent = '「最近播放」要登录态：填一个 MUSIC_U Cookie（只存本地），或者改读公开歌单。';
+      return;
+    }
+    ntState.tracks = data.tracks || [];
+    ntState.picked = new Set(ntState.tracks.map((t) => t.id));
+    renderNtTracks();
+    $('neteaseHint').textContent = ntState.tracks.length
+      ? `最近播放 ${ntState.tracks.length} 首，勾选后写进「在听」`
+      : '最近播放是空的，先去网易云听几首';
+  } catch (err) {
+    $('neteaseHint').textContent = `读最近播放失败：${err.message}`;
+  }
+}
+
+async function readStoredCookie() {
+  try {
+    const data = await api('/api/music');
+    if (data.hasCookie && !$('siteNeteaseCookie').value.trim()) {
+      $('siteNeteaseCookie').placeholder = `已保存（尾号 ${data.cookieTail}），要换就粘贴新的`;
+    }
+    return '';
+  } catch {
+    return '';
+  }
+}
+
+async function syncNeteaseCookie() {
+  const cookie = $('siteNeteaseCookie').value.trim();
+  if (!cookie) return;
+  try {
+    await postJSON('/api/music', { cookie });
+    $('siteNeteaseCookie').value = '';
+    $('siteNeteaseCookie').placeholder = '已保存，要换就粘贴新的';
+  } catch {
+    /* 忽略 */
+  }
+}
+
+function applyNeteaseToListen() {
+  const picked = ntState.tracks.filter((t) => ntState.picked.has(t.id));
+  if (!picked.length) {
+    $('neteaseHint').textContent = '先勾几首';
+    return;
+  }
+  const { artists } = analyzeNtTracks(picked);
+  $('siteListenArtists').value = artists.join(', ');
+  const names = picked.slice(0, 2).map((t) => t.name);
+  if (!$('siteListenDesc').value.trim()) {
+    $('siteListenDesc').value = `网易云 · 最近在循环 ${namePart(names)}，主力是${artists[0] || '几个人'}。`;
+  }
+  $('neteaseHint').textContent = `已把 ${picked.length} 首的歌手填进「在听」，点下面「保存」才落盘`;
+}
+
+const namePart = (names) => (names.length ? `《${names.join('》《')}》等` : '一些歌');
 
 /* ---------------- 页面文案 ---------------- */
 
@@ -2285,13 +2579,107 @@ async function runCommentAction(action, ids) {
 
 function bindAdmin() {
   document.querySelectorAll('[data-view]').forEach((el) => {
-    if (el.tagName === 'A') {
-      el.addEventListener('click', (e) => {
-        e.preventDefault();
-        if (el.dataset.type) setType(el.dataset.type, { force: false });
-        setView(el.dataset.view);
-      });
+    if (el.tagName !== 'A') return;
+    el.addEventListener('click', (e) => {
+      e.preventDefault();
+      const view = el.dataset.view;
+      if (el.dataset.type) setType(el.dataset.type, { force: false });
+      if (view === 'list' && (el.dataset.list === 'note' || el.dataset.list === 'post')) {
+        listState.type = el.dataset.list;
+      }
+      setView(view);
+      if (view === 'books' && el.dataset.bookNew) openBooks({ fresh: true });
+      if (view === 'list') openListView(el.dataset.list);
+    });
+  });
+
+  /* 管理 · 列表页 */
+  $('listSearch')?.addEventListener('input', (e) => {
+    listState.q = e.target.value;
+    renderListRows();
+  });
+  document.querySelectorAll('[data-list-tab]').forEach((b) => {
+    b.addEventListener('click', () => openListView(b.dataset.listTab));
+  });
+  $('btnListRefresh')?.addEventListener('click', async () => {
+    try {
+      await refreshList();
+      renderListRows();
+      status('已刷新', 'ok');
+    } catch (err) {
+      status(`刷新失败：${err.message}`, 'err');
     }
+  });
+  $('btnListNew')?.addEventListener('click', () => {
+    setType(listState.type === 'post' ? 'post' : 'note', { force: false });
+    setView('compose');
+    $('btnNew')?.click();
+  });
+  $('listRows')?.addEventListener('click', (e) => {
+    const open = e.target.closest('[data-open]');
+    if (open) {
+      openItem(open.dataset.type, open.dataset.open).then(() => setView('compose'));
+      return;
+    }
+    const del = e.target.closest('[data-remove]');
+    if (del) deleteItem(del.dataset.type, del.dataset.remove).then(() => renderListRows());
+  });
+
+  /* 内容块：文案 / 图片 */
+  document.querySelectorAll('[data-content-tab]').forEach((b) => {
+    b.addEventListener('click', () => {
+      state.contentTab = b.dataset.contentTab === 'images' ? 'images' : 'text';
+      openContent();
+    });
+  });
+
+  /* 预设时间 */
+  document.querySelectorAll('[data-date-quick]').forEach((b) => {
+    b.addEventListener('click', () => {
+      const kind = b.dataset.dateQuick;
+      if (kind === 'now') $('fDate').value = nowLocal();
+      if (kind === 'morning') $('fDate').value = `${dateKey()}T08:00`;
+      if (kind === 'tonight') $('fDate').value = `${dateKey()}T23:00`;
+      if (kind === 'yesterday') {
+        const d = new Date();
+        d.setDate(d.getDate() - 1);
+        $('fDate').value = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(
+          d.getMinutes()
+        )}`;
+      }
+      markDirty();
+      renderPreview();
+    });
+  });
+  document.querySelectorAll('[data-bk-date]').forEach((b) => {
+    b.addEventListener('click', () => {
+      const d = new Date();
+      if (b.dataset.bkDate === 'last-year') d.setFullYear(d.getFullYear() - 1);
+      $('bkFinishedAt').value = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+      bkHint('日期已填，记得保存');
+    });
+  });
+
+  /* 设置 · 网易云 */
+  $('btnNeteasePlaylists')?.addEventListener('click', () => loadNeteasePlaylists());
+  $('btnNeteaseRecord')?.addEventListener('click', () => loadNeteaseRecord());
+  $('siteNeteaseCookie')?.addEventListener('change', () => syncNeteaseCookie());
+  $('btnNeteaseAll')?.addEventListener('click', () => {
+    ntState.tracks.slice(0, 20).forEach((t) => ntState.picked.add(t.id));
+    renderNtTracks();
+  });
+  $('btnNeteaseApply')?.addEventListener('click', () => applyNeteaseToListen());
+  $('neteaseTracks')?.addEventListener('change', (e) => {
+    const pick = e.target.closest('[data-nt-pick]');
+    if (!pick) return;
+    const id = pick.dataset.ntPick;
+    if (pick.checked) ntState.picked.add(id);
+    else ntState.picked.delete(id);
+    pick.closest('.nt-row')?.classList.toggle('is-on', pick.checked);
+  });
+  $('neteaseTracks')?.addEventListener('click', (e) => {
+    const pl = e.target.closest('[data-nt-pl]');
+    if (pl) loadNeteasePlaylistTracks(pl.dataset.ntPl);
   });
 
   const publishBtn = $('ovPublish');
@@ -2465,9 +2853,15 @@ async function boot() {
   bind();
   bindAdmin();
   const initial = location.hash.replace('#', '');
-  const initialView = ['overview', 'text', 'images', 'comments'].includes(initial) ? initial : 'compose';
+  const known = ['overview', 'compose', 'list', 'content', 'comments', 'books', 'settings', 'library'];
+  const initialView = known.includes(initial) ? initial : 'overview';
   setType(initial === 'post' ? 'post' : 'note', { force: true });
-  setView(initialView, { silent: true });
+  setView(initialView === 'books' || initialView === 'settings' || initialView === 'library' ? 'overview' : initialView, {
+    silent: true,
+  });
+  if (initialView === 'books' || initialView === 'settings' || initialView === 'library') {
+    setView(initialView, { silent: true });
+  }
 
   try {
     await refreshList();
