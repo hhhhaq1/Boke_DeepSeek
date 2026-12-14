@@ -39,11 +39,15 @@ const DIRS = {
   },
 };
 
-/* 站点级配置（首页「下班后清单」+ 说说分类标签），写作台「站点」面板读写这两个文件 */
+/* 站点级配置（下班后清单 + 说说分类标签 + 书架），写作台面板读写这几个文件 */
 const SITE_FILES = {
   categories: path.join(ROOT, 'src/data/note-categories.json'),
   afterwork: path.join(ROOT, 'src/data/afterwork.json'),
+  books: path.join(ROOT, 'src/data/books.json'),
 };
+
+/* 书封存放目录 */
+const BOOK_COVER_DIR = path.join(ROOT, 'public/images/books');
 
 /* ------------------------------------------------------------------ */
 /* 小工具                                                              */
@@ -232,7 +236,7 @@ async function readDefaultAuthor() {
 
 const HEX_COLOR = /^#[0-9a-fA-F]{6}$/;
 
-const emptyAfterwork = () => ({ reading: { books: [] }, playing: { games: [] }, listening: { desc: '', artists: [] } });
+const emptyAfterwork = () => ({ playing: { games: [] }, listening: { desc: '', artists: [] } });
 
 async function readSite() {
   let categories = [];
@@ -274,17 +278,6 @@ function cleanCategories(input) {
 function cleanAfterwork(input) {
   const d = input && typeof input === 'object' ? input : {};
 
-  const books = [];
-  for (const b of Array.isArray(d.reading?.books) ? d.reading.books : []) {
-    const title = String(b?.title || '').trim().slice(0, 60);
-    if (!title) continue;
-    const book = { title };
-    const author = String(b?.author || '').trim().slice(0, 40);
-    if (author) book.author = author;
-    book.progress = clampProgress(b?.progress);
-    books.push(book);
-  }
-
   const games = [];
   for (const g of Array.isArray(d.playing?.games) ? d.playing.games : []) {
     const name = String(g?.name || '').trim().slice(0, 60);
@@ -301,8 +294,8 @@ function cleanAfterwork(input) {
     if (name && !artists.includes(name)) artists.push(name);
   }
 
+  // 不再写 reading：在读的书已经并入 src/data/books.json
   return {
-    reading: { books },
     playing: { games },
     listening: { desc: String(d.listening?.desc || '').trim().slice(0, 80), artists },
   };
@@ -328,6 +321,377 @@ async function handleSiteSave(payload) {
       path.relative(ROOT, SITE_FILES.afterwork).split(path.sep).join('/'),
     ],
   };
+}
+
+/* ------------------------------------------------------------------ */
+/* 书架：src/data/books.json + 豆瓣查询                                  */
+/* ------------------------------------------------------------------ */
+
+const BOOK_STATUS = new Set(['reading', 'finished']);
+
+const oneLine = (v, max) =>
+  String(v == null ? '' : v)
+    .replace(/\s+/g, ' ')
+    .trim()
+    .slice(0, max);
+
+/** 多段文本：保留空行换行，压掉多余空行 */
+const multiLine = (v, max) =>
+  String(v == null ? '' : v)
+    .replace(/\r\n/g, '\n')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim()
+    .slice(0, max);
+
+async function readBooks() {
+  try {
+    const obj = JSON.parse(await fs.readFile(SITE_FILES.books, 'utf8'));
+    if (obj && Array.isArray(obj.books)) return obj.books;
+  } catch {
+    /* 文件不存在就当空书架 */
+  }
+  return [];
+}
+
+/**
+ * 校验 + 补默认值。
+ * 字段顺序故意固定下来，写回的 JSON 才每次都长一样，diff 才干净。
+ */
+function cleanBooks(input) {
+  const out = [];
+  const used = new Set();
+
+  for (const raw of Array.isArray(input) ? input : []) {
+    const title = oneLine(raw?.title, 80);
+    if (!title) continue;
+
+    let slug = sanitizeSlug(raw?.slug) || asciiSlug(title);
+    if (!slug) slug = raw?.douban ? `book-${(String(raw.douban).match(/subject\/(\d+)/) || [])[1] || Date.now()}` : `book-${out.length + 1}`;
+    const base = slug;
+    let n = 2;
+    while (used.has(slug)) {
+      slug = `${base}-${n}`;
+      n += 1;
+    }
+    used.add(slug);
+
+    const status = BOOK_STATUS.has(raw?.status) ? raw.status : 'reading';
+    const progress = status === 'finished' ? 100 : clampProgress(raw?.progress);
+    const pages = Math.min(20000, Math.max(0, Math.round(Number(raw?.pages) || 0)));
+    const rating = Math.min(5, Math.max(0, Math.round(Number(raw?.rating) || 0)));
+
+    const quotes = (Array.isArray(raw?.quotes) ? raw.quotes : [])
+      .map((q) => multiLine(q, 300))
+      .filter(Boolean)
+      .slice(0, 30);
+
+    const finishedAt = /^\d{4}-\d{2}-\d{2}$/.test(String(raw?.finishedAt || ''))
+      ? String(raw.finishedAt)
+      : '';
+
+    const book = {
+      slug,
+      title,
+      author: oneLine(raw?.author, 60),
+      nationality: oneLine(raw?.nationality, 20),
+      translator: oneLine(raw?.translator, 40),
+      publisher: oneLine(raw?.publisher, 60),
+      year: oneLine(raw?.year, 20),
+      pages,
+      cover: String(raw?.cover || '').trim().slice(0, 200),
+      douban: String(raw?.douban || '').trim().slice(0, 200),
+      status,
+      progress,
+      note: oneLine(raw?.note, 200),
+      intro: multiLine(raw?.intro, 4000),
+      review: multiLine(raw?.review, 8000),
+      quotes,
+      rating,
+      finishedAt: status === 'finished' ? finishedAt : '',
+    };
+    out.push(book);
+  }
+
+  return out;
+}
+
+async function handleBooksSave(payload) {
+  const books = cleanBooks(payload?.books);
+  const write = (file, data) => fs.writeFile(file, `${JSON.stringify(data, null, 2)}\n`, 'utf8');
+  await fs.mkdir(path.dirname(SITE_FILES.books), { recursive: true });
+  await write(SITE_FILES.books, { books });
+  return { ok: true, books, file: 'src/data/books.json' };
+}
+
+/* ---------- 豆瓣：搜索词 → 候选；subject id → 详情 ---------- */
+
+const DOUBAN_UA =
+  'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36';
+
+/** 豆瓣没有开放接口，只能抓网页；限速 + 缓存，别把人家站点打疼 */
+let doubanLastAt = 0;
+const doubanDetailCache = new Map();
+
+async function doubanGet(url) {
+  const gap = 700 - (Date.now() - doubanLastAt);
+  if (gap > 0) await new Promise((r) => setTimeout(r, gap));
+  doubanLastAt = Date.now();
+
+  const res = await fetch(url, {
+    headers: {
+      'User-Agent': DOUBAN_UA,
+      'Accept-Language': 'zh-CN,zh;q=0.9',
+      Referer: 'https://book.douban.com/',
+    },
+    signal: AbortSignal.timeout(15000),
+  });
+  if (!res.ok) throw new Error(`豆瓣返回 ${res.status}`);
+  return res.text();
+}
+
+/** 国家简写 → 全称（豆瓣的作者前缀就是「[日] 村上春树」这种） */
+const NATION_SHORT = {
+  日: '日本',
+  法: '法国',
+  美: '美国',
+  英: '英国',
+  德: '德国',
+  俄: '俄罗斯',
+  苏: '俄罗斯',
+  哥: '哥伦比亚',
+  意: '意大利',
+  奥: '奥地利',
+  加: '加拿大',
+  爱: '爱尔兰',
+  澳: '澳大利亚',
+  西: '西班牙',
+  葡: '葡萄牙',
+  荷: '荷兰',
+  韩: '韩国',
+  印: '印度',
+  捷: '捷克',
+  波: '波兰',
+  瑞: '瑞典',
+  挪: '挪威',
+  丹: '丹麦',
+  芬: '芬兰',
+  希: '希腊',
+  土: '土耳其',
+  以色列: '以色列',
+  伊朗: '伊朗',
+  阿根廷: '阿根廷',
+  巴西: '巴西',
+  秘鲁: '秘鲁',
+  智利: '智利',
+  墨: '墨西哥',
+  古: '古巴',
+  南非: '南非',
+  尼日利亚: '尼日利亚',
+  肯尼亚: '肯尼亚',
+  埃及: '埃及',
+  越南: '越南',
+  泰国: '泰国',
+};
+
+/** 常见中文作者兜底：豆瓣不给中国作者的国籍，用一张小字典补 */
+const CHINESE_AUTHORS = [
+  '马伯庸', '余华', '刘慈欣', '莫言', '王小波', '史铁生', '汪曾祺', '阿来', '迟子建', '贾平凹',
+  '苏童', '格非', '毕飞宇', '双雪涛', '班宇', '郑执', '刘震云', '阎连科', '麦家', '金庸',
+  '三毛', '张爱玲', '沈从文', '钱钟书', '杨绛', '路遥', '陈忠实', '白先勇', '鲁迅', '老舍',
+  '韩寒', '冯唐', '李娟', '罗翔', '曹雪芹', '吴承恩', '施耐庵', '兰陵笑笑生', '当年明月', '樊锦诗',
+];
+
+function stripTags(html) {
+  return String(html || '')
+    .replace(/<br\s*\/?>/gi, '\n')
+    .replace(/<[^>]+>/g, '')
+    .replace(/&nbsp;/gi, ' ')
+    .replace(/&amp;/gi, '&')
+    .replace(/&lt;/gi, '<')
+    .replace(/&gt;/gi, '>')
+    .replace(/&quot;/gi, '"')
+    .replace(/&#39;/gi, "'")
+    .replace(/[ \t]{2,}/g, ' ')
+    .replace(/\s*\n\s*/g, '\n')
+    .trim();
+}
+
+/** 「[日] 村上春树」→ 日本；中文作者查小字典 */
+function nationalityOf(authorText) {
+  const raw = String(authorText || '');
+  const m = raw.match(/[[【［]\s*([^\]】］\s]{1,6})\s*[\]】］]/);
+  if (m) {
+    const tag = m[1].trim();
+    if (NATION_SHORT[tag]) return NATION_SHORT[tag];
+    if (/^[\u4e00-\u9fa5]{2,}$/.test(tag)) return tag.replace(/籍$/, '');
+    return '';
+  }
+  const name = raw.replace(/^[[【［][^\]】］]*[\]】］]\s*/, '').trim();
+  if (CHINESE_AUTHORS.some((a) => name.includes(a))) return '中国';
+  return '';
+}
+
+const dropNationPrefix = (s) => String(s || '').replace(/^[[【［][^\]】］]*[\]】］]\s*/, '').trim();
+
+/** 搜索：book.douban.com 自动补全接口，返回书名 / 作者 / 年份 / 小封面 */
+async function doubanSuggestOnce(q) {
+  const url = `https://book.douban.com/j/subject_suggest?q=${encodeURIComponent(q)}`;
+  const text = await doubanGet(url);
+  let arr;
+  try {
+    arr = JSON.parse(text);
+  } catch {
+    throw new Error('豆瓣搜索返回的不是 JSON（可能被限流）');
+  }
+  if (!Array.isArray(arr)) throw new Error('豆瓣搜索没有返回列表');
+
+  return arr
+    .filter((it) => it && it.type === 'b' && it.id && it.title)
+    .slice(0, 8)
+    .map((it) => ({
+      id: String(it.id),
+      title: String(it.title).trim(),
+      author: dropNationPrefix(it.author_name),
+      nationality: nationalityOf(it.author_name),
+      year: String(it.year || '').trim(),
+      cover: String(it.pic || '').replace(/\/s\/public\//, '/l/public/'),
+      url: `https://book.douban.com/subject/${it.id}/`,
+    }));
+}
+
+/**
+ * 豆瓣的补全接口对「书名 + 作者」这种写法很挑，查不到就退一步只留书名。
+ * 「活着 余华」→ 先用整串，没结果再用「活着」。
+ */
+async function doubanSearch(q) {
+  const tries = [q];
+  const parts = q.split(/[\s　·|]+/).filter(Boolean);
+  if (parts.length > 1) tries.push(parts[0]);
+
+  for (const t of tries) {
+    const items = await doubanSuggestOnce(t);
+    if (items.length) return items;
+  }
+  return [];
+}
+
+/** 详情：解析 subject 页的信息表 / 封面 / 内容简介 */
+async function doubanDetail(id) {
+  if (!/^\d+$/.test(String(id))) throw new Error('豆瓣条目 id 不合法');
+  if (doubanDetailCache.has(id)) return doubanDetailCache.get(id);
+
+  const html = await doubanGet(`https://book.douban.com/subject/${id}/`);
+  if (html.includes('异常请求') || html.length < 5000) throw new Error('豆瓣页面异常，可能被限流了');
+
+  /** 「<span class="pl">标签</span>: 值<br>」，冒号可能在 span 里也可能在外面 */
+  const field = (label) => {
+    const re = new RegExp(
+      `<span class="pl">\\s*${label}\\s*[:：]?\\s*<\\/span>[:：]?[\\s\\S]{0,500}?<br\\s*\\/?>`
+    );
+    const hit = html.match(re);
+    if (!hit) return '';
+    const val = hit[0].replace(/<span class="pl">[\s\S]*?<\/span>[:：]?/, '');
+    const links = [...val.matchAll(/<a [^>]*>([\s\S]*?)<\/a>/g)].map((x) => stripTags(x[1]));
+    return (links.length ? links.join(' / ') : stripTags(val)).replace(/^[:：]\s*/, '').trim();
+  };
+
+  const rawTitle =
+    (html.match(/property="v:itemreviewed">([\s\S]*?)<\/span>/) || [])[1] ||
+    (html.match(/<title>([\s\S]*?)<\/title>/) || [])[1] ||
+    '';
+  const title = stripTags(rawTitle).replace(/\s*[（(]豆瓣[）)]$/, '').trim();
+
+  const authorText = field('作者');
+  const cover =
+    ((html.match(/id="mainpic"[\s\S]{0,400}?href="(https:\/\/[^"]+\.jpg)"/) || [])[1] ||
+      (html.match(/id="mainpic"[\s\S]{0,600}?<img src="(https:\/\/[^"]+\.jpg)"/) || [])[1] ||
+      '').replace(/\/s\/public\//, '/l/public/');
+
+  /** 内容简介：优先「展开全部」后的完整版，别串到作者简介 */
+  let intro = '';
+  const start = html.search(/id="link-report"/);
+  if (start > -1) {
+    const region = html.slice(start, start + 8000);
+    const allIdx = region.indexOf('class="all hidden"');
+    let chunk = allIdx > -1 ? region.slice(allIdx) : region;
+    const stop = chunk.search(/<h2|作者简介/);
+    if (stop > -1) chunk = chunk.slice(0, stop);
+    intro = [...chunk.replace(/<style[\s\S]*?<\/style>/gi, '').matchAll(/<p[^>]*>([\s\S]*?)<\/p>/g)]
+      .map((m) => stripTags(m[1]))
+      .filter((t) => t && !/展开全部/.test(t) && !/^页面:.*(出版|平装)/.test(t))
+      .join('\n\n')
+      .replace(/(…|\.\.\.)$/, '')
+      .trim();
+  }
+
+  const detail = {
+    id: String(id),
+    title,
+    author: dropNationPrefix(authorText),
+    nationality: nationalityOf(authorText),
+    translator: field('译者'),
+    publisher: field('出版社'),
+    year: (field('出版时间') || field('出版年')).match(/\d{4}/)?.[0] || '',
+    pages: (field('页数').match(/\d+/) || [''])[0],
+    isbn: field('ISBN'),
+    price: field('定价'),
+    intro,
+    cover,
+    url: `https://book.douban.com/subject/${id}/`,
+  };
+
+  doubanDetailCache.set(id, detail);
+  return detail;
+}
+
+/** 封面只允许从豆瓣图床下载，避免被当成任意 URL 的代理 */
+function assertDoubanImage(url) {
+  let u;
+  try {
+    u = new URL(url);
+  } catch {
+    throw new Error('封面地址不合法');
+  }
+  if (u.protocol !== 'https:' || !/(^|\.)doubanio\.com$/.test(u.hostname)) {
+    throw new Error('只支持从豆瓣图床下载封面');
+  }
+  return u.href;
+}
+
+async function handleBookCover(req, url) {
+  const slug = sanitizeSlug(url.searchParams.get('slug') || '') || `book-${stampKey()}`;
+  let buf;
+  let ext = (url.searchParams.get('ext') || 'webp').toLowerCase().replace(/[^a-z0-9]/g, '') || 'webp';
+
+  const remote = url.searchParams.get('url');
+  if (remote) {
+    const target = assertDoubanImage(remote);
+    const res = await fetch(target, {
+      headers: { 'User-Agent': DOUBAN_UA, Referer: 'https://book.douban.com/' },
+      signal: AbortSignal.timeout(20000),
+    });
+    if (!res.ok) throw new Error(`封面下载失败 ${res.status}`);
+    const type = res.headers.get('content-type') || '';
+    buf = Buffer.from(await res.arrayBuffer());
+    if (/png/.test(type)) ext = 'png';
+    else if (/webp/.test(type)) ext = 'webp';
+    else ext = 'jpg';
+  } else {
+    buf = await readBody(req, MAX_UPLOAD);
+  }
+
+  if (!buf || !buf.length) throw new Error('封面是空的');
+  if (buf.length > MAX_UPLOAD) throw new Error('封面太大');
+
+  await fs.mkdir(BOOK_COVER_DIR, { recursive: true });
+  for (const old of ['webp', 'jpg', 'png']) {
+    if (old === ext) continue;
+    await fs.rm(path.join(BOOK_COVER_DIR, `${slug}.${old}`), { force: true });
+  }
+  const file = path.join(BOOK_COVER_DIR, `${slug}.${ext}`);
+  await fs.writeFile(file, buf);
+
+  return { url: `/images/books/${slug}.${ext}`, bytes: buf.length };
 }
 
 async function listType(type) {
@@ -701,6 +1065,34 @@ const server = http.createServer(async (req, res) => {
 
     if (req.method === 'POST' && p === '/api/site') {
       return json(res, 200, await handleSiteSave(await readJson(req)));
+    }
+
+    if (req.method === 'GET' && p === '/api/books') {
+      return json(res, 200, { books: await readBooks() });
+    }
+
+    if (req.method === 'POST' && p === '/api/books') {
+      return json(res, 200, await handleBooksSave(await readJson(req)));
+    }
+
+    /* 豆瓣查询：?q= 书名 → 候选；?id= 条目 → 详情 */
+    if (req.method === 'GET' && p === '/api/douban') {
+      const id = (url.searchParams.get('id') || '').trim();
+      if (id) return json(res, 200, { book: await doubanDetail(id) });
+
+      const q = (url.searchParams.get('q') || '').trim();
+      if (!q) return json(res, 400, { error: '请填写书名或豆瓣链接' });
+
+      // 直接贴豆瓣链接也能用
+      const fromUrl = q.match(/subject\/(\d+)/);
+      if (fromUrl) return json(res, 200, { book: await doubanDetail(fromUrl[1]) });
+
+      return json(res, 200, { items: await doubanSearch(q) });
+    }
+
+    /* 封面：GET 从豆瓣图床拉（?url=），POST 传浏览器压好的文件 */
+    if ((req.method === 'POST' || req.method === 'GET') && p === '/api/bookcover') {
+      return json(res, 200, await handleBookCover(req, url));
     }
 
     if (req.method === 'GET' && p === '/api/git') {

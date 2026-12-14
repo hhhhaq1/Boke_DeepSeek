@@ -244,6 +244,20 @@ check('文章赞按钮初始隐藏',
   (postDetail.html.match(/data-like[^>]*hidden/g) || []).length >= 1
 );
 
+const books = await get('/books/');
+check('书架页返回 200', books.status === 200);
+check('书架页有在读 / 读完区块',
+  books.html.includes('正在读') || books.html.includes('书架还是空的'));
+check('首页有书架入口', home.html.includes('href="/books/"'));
+
+const bookPath = (books.html.match(/href="(\/books\/[^"/]+\/)"/) ?? [])[1];
+if (bookPath) {
+  const bookDetail = await get(bookPath);
+  check(`书详情页返回 200（${bookPath}）`, bookDetail.status === 200);
+  check('书详情页有书籍信息表', bookDetail.html.includes('book__facts'));
+  check('书详情页有返回书架的链接', bookDetail.html.includes('href="/books/"'));
+}
+
 const nf = await get('/definitely-not-a-page/');
 check('未知路径返回 404', nf.status === 404);
 check('404 页面有返回首页链接', nf.html.includes('返回首页') || nf.html.includes('404'));

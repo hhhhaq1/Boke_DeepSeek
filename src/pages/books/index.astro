@@ -1,0 +1,611 @@
+---
+/**
+ * 书架：/books
+ *
+ * 版式是 A2（暗夜玻璃卡）+ A1（书页排版）的混合:
+ *   01 正在读 —— 玻璃质感宽卡，左侧立体封面，右下角通栏细进度条 + 百分比
+ *   02 读完了 —— 按年份分组的封面墙
+ *
+ * 数据全部来自 src/data/books.json（写作台的「书架」面板写的也是它）。
+ * 这一页不放任何 JS，进度条是纯 CSS。
+ */
+import BaseLayout from '../../layouts/BaseLayout.astro';
+import {
+  BOOKS,
+  getReadingBooks,
+  getFinishedBooks,
+  groupByYear,
+  shelfStats,
+  humanPages,
+  remainingPages,
+  bookMeta,
+} from '../../utils/books';
+
+const reading = getReadingBooks();
+const finished = getFinishedBooks();
+const years = groupByYear(finished);
+const stats = shelfStats();
+
+/** 年份旁边的装饰性英文数量，跟设计稿一致 */
+const WORDS = ['ZERO', 'ONE', 'TWO', 'THREE', 'FOUR', 'FIVE', 'SIX', 'SEVEN', 'EIGHT', 'NINE', 'TEN'];
+const countWord = (n: number) =>
+  `${n <= 10 ? WORDS[n] : n} ${n <= 1 ? 'BOOK' : 'BOOKS'}`;
+
+/** 一本书都没有时整页退化成一句提示，而不是几个空标题 */
+const isEmpty = BOOKS.length === 0;
+---
+
+<BaseLayout
+  title="书架"
+  description="读到一半的放在手边，读完的留给以后翻。"
+>
+  <header class="shelf-hero">
+    <div class="shelf-hero__main">
+      <p class="shelf-hero__kicker">BOOKSHELF</p>
+      <h1>书架</h1>
+      <p class="shelf-hero__sub">读到一半的放在手边，读完的留给以后翻。</p>
+    </div>
+
+    {
+      !isEmpty && (
+        <div class="shelf-hero__stats">
+          <div>
+            <b>{stats.reading}</b>
+            <span>在读</span>
+          </div>
+          <div>
+            <b>{stats.finished}</b>
+            <span>读完</span>
+          </div>
+          {
+            stats.pages > 0 && (
+              <div>
+                <b>{humanPages(stats.pages)}</b>
+                <span>页</span>
+              </div>
+            )
+          }
+        </div>
+      )
+    }
+  </header>
+
+  {
+    isEmpty ? (
+      <p class="empty">
+        书架还是空的。在写作台的「书架」面板里加第一本书，或者在
+        <code>src/data/books.json</code> 里手写一条。
+      </p>
+    ) : (
+      <>
+        {reading.length > 0 && (
+          <section class="shelf-sec" aria-labelledby="shelf-reading">
+            <div class="shelf-sec__head">
+              <span class="shelf-sec__idx">01</span>
+              <h2 id="shelf-reading">正在读</h2>
+              <i class="shelf-sec__line" aria-hidden="true" />
+              <em class="shelf-sec__count">{reading.length} 本</em>
+            </div>
+
+            <div class="shelf-reading">
+              {reading.map((book) => (
+                <a class="reading-card" href={`/books/${book.slug}/`}>
+                  <div class="reading-card__cover">
+                    {book.cover ? (
+                      <img src={book.cover} alt={`《${book.title}》封面`} />
+                    ) : (
+                      <span class="cover-fallback">{book.title.slice(0, 1)}</span>
+                    )}
+                  </div>
+
+                  <div class="reading-card__body">
+                    <p class="reading-card__kicker">READING</p>
+                    <h3 class="reading-card__title">{book.title}</h3>
+                    <p class="reading-card__meta">{bookMeta(book)}</p>
+                    {book.note && <p class="reading-card__note">{book.note}</p>}
+
+                    <div class="reading-card__prog">
+                      <span class="track">
+                        <span class="fill" style={`width:${book.progress}%`} />
+                      </span>
+                      <span class="pct">
+                        {book.progress}
+                        <small>%</small>
+                      </span>
+                      <span class="left">{remainingPages(book)}</span>
+                    </div>
+                  </div>
+                </a>
+              ))}
+            </div>
+          </section>
+        )}
+
+        {finished.length > 0 && (
+          <section class="shelf-sec" aria-labelledby="shelf-finished">
+            <div class="shelf-sec__head">
+              <span class="shelf-sec__idx">02</span>
+              <h2 id="shelf-finished">读完了</h2>
+              <i class="shelf-sec__line" aria-hidden="true" />
+              <em class="shelf-sec__count">{finished.length} 本</em>
+            </div>
+
+            {years.map((group) => (
+              <div class="shelf-year-group">
+                <div class="shelf-year">
+                  <strong>{group.year}</strong>
+                  <span>{group.year === '未标记' ? '' : countWord(group.books.length)}</span>
+                </div>
+
+                <div class="shelf-grid">
+                  {group.books.map((book) => (
+                    <a class="book-tile" href={`/books/${book.slug}/`}>
+                      <div class="book-tile__cover">
+                        {book.cover ? (
+                          <img src={book.cover} alt={`《${book.title}》封面`} loading="lazy" />
+                        ) : (
+                          <span class="cover-fallback">{book.title.slice(0, 1)}</span>
+                        )}
+                      </div>
+                      <h4>{book.title}</h4>
+                      <p>{[book.author, book.nationality].filter(Boolean).join(' · ')}</p>
+                      {book.rating > 0 && (
+                        <p class="book-tile__stars" aria-label={`评分 ${book.rating} / 5`}>
+                          {'★'.repeat(book.rating)}
+                          <span>{'★'.repeat(5 - book.rating)}</span>
+                        </p>
+                      )}
+                    </a>
+                  ))}
+                </div>
+              </div>
+            ))}
+          </section>
+        )}
+      </>
+    )
+  }
+</BaseLayout>
+
+<style>
+  /* ---------- 页头玻璃面板 ---------- */
+  .shelf-hero {
+    position: relative;
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 2rem;
+    overflow: hidden;
+    margin-bottom: 2.6rem;
+    padding: 1.9rem 2rem 1.75rem;
+    border-radius: 1.375rem;
+    border: 1px solid var(--border);
+    background:
+      radial-gradient(
+        560px 240px at 4% -30%,
+        color-mix(in srgb, var(--accent) 20%, transparent),
+        transparent 70%
+      ),
+      linear-gradient(
+        158deg,
+        color-mix(in srgb, var(--bg-elev) 96%, transparent),
+        color-mix(in srgb, var(--bg-soft) 92%, transparent)
+      );
+    box-shadow: var(--shadow);
+    backdrop-filter: blur(10px) saturate(130%);
+    -webkit-backdrop-filter: blur(10px) saturate(130%);
+  }
+  /* 顶部一道极细高光线，玻璃边缘的「反光」 */
+  .shelf-hero::after {
+    content: '';
+    position: absolute;
+    inset: 0 0 auto 0;
+    height: 1px;
+    background: linear-gradient(
+      90deg,
+      transparent,
+      color-mix(in srgb, var(--text) 22%, transparent),
+      transparent
+    );
+  }
+  .shelf-hero__kicker {
+    margin: 0 0 0.7rem;
+    font-size: 0.625rem;
+    letter-spacing: 0.24em;
+    color: var(--text-faint);
+  }
+  .shelf-hero h1 {
+    margin: 0 0 0.45rem;
+    font-family: var(--font-serif);
+    font-size: clamp(1.9rem, 4.4vw, 2.45rem);
+    font-weight: 500;
+    letter-spacing: 0.04em;
+  }
+  .shelf-hero__sub {
+    margin: 0;
+    font-size: 0.8125rem;
+    line-height: 1.7;
+    color: var(--text-soft);
+    letter-spacing: 0.03em;
+  }
+  .shelf-hero__main {
+    min-width: 0;
+  }
+  .shelf-hero__stats {
+    display: flex;
+    flex: none;
+    gap: 2.2rem;
+    padding-left: 1.9rem;
+    border-left: 1px solid color-mix(in srgb, var(--text) 10%, transparent);
+  }
+  .shelf-hero__stats div {
+    display: flex;
+    flex-direction: column;
+    gap: 0.2rem;
+  }
+  .shelf-hero__stats b {
+    font-family: var(--font-serif);
+    font-size: 1.25rem;
+    font-weight: 500;
+    font-variant-numeric: tabular-nums;
+    line-height: 1;
+  }
+  .shelf-hero__stats span {
+    font-size: 0.6875rem;
+    letter-spacing: 0.18em;
+    color: var(--text-faint);
+  }
+
+  /* ---------- 区块头：01 / 标题 / 细线 / 计数 ---------- */
+  .shelf-sec {
+    margin-bottom: 2.9rem;
+  }
+  .shelf-sec:last-child {
+    margin-bottom: 0.5rem;
+  }
+  .shelf-sec__head {
+    display: flex;
+    align-items: center;
+    gap: 0.9rem;
+    margin-bottom: 1.15rem;
+  }
+  .shelf-sec__idx {
+    font-size: 0.6875rem;
+    font-weight: 500;
+    letter-spacing: 0.18em;
+    color: var(--accent);
+  }
+  .shelf-sec__head h2 {
+    margin: 0;
+    font-size: 0.9375rem;
+    font-weight: 600;
+    letter-spacing: 0.04em;
+  }
+  .shelf-sec__line {
+    flex: 1;
+    height: 1px;
+    background: linear-gradient(
+      90deg,
+      color-mix(in srgb, var(--accent) 35%, transparent),
+      color-mix(in srgb, var(--border) 70%, transparent)
+    );
+  }
+  .shelf-sec__count {
+    font-size: 0.7188rem;
+    font-style: normal;
+    letter-spacing: 0.06em;
+    color: var(--text-faint);
+  }
+
+  /* ---------- 在读：玻璃宽卡 ---------- */
+  .shelf-reading {
+    display: grid;
+    gap: 1.1rem;
+  }
+  .reading-card {
+    position: relative;
+    display: grid;
+    grid-template-columns: 6.5rem minmax(0, 1fr);
+    gap: 1.6rem;
+    padding: 1.6rem 1.75rem;
+    border-radius: 1.25rem;
+    border: 1px solid var(--border);
+    color: inherit;
+    text-decoration: none;
+    overflow: hidden;
+    background:
+      radial-gradient(
+        280px 240px at -8% -40%,
+        color-mix(in srgb, var(--accent) 20%, transparent),
+        transparent 72%
+      ),
+      linear-gradient(
+        155deg,
+        color-mix(in srgb, var(--bg-elev) 94%, transparent),
+        color-mix(in srgb, var(--bg-soft) 90%, transparent)
+      );
+    box-shadow: var(--shadow);
+    backdrop-filter: blur(10px) saturate(130%);
+    -webkit-backdrop-filter: blur(10px) saturate(130%);
+    transition:
+      transform 0.35s cubic-bezier(0.2, 0.7, 0.2, 1),
+      border-color 0.35s ease;
+  }
+  .reading-card::after {
+    content: '';
+    position: absolute;
+    inset: 0 0 auto 0;
+    height: 1px;
+    background: linear-gradient(
+      90deg,
+      transparent,
+      color-mix(in srgb, var(--text) 20%, transparent),
+      transparent
+    );
+  }
+  .reading-card:hover {
+    transform: translateY(-3px);
+    border-color: color-mix(in srgb, var(--accent) 42%, var(--border));
+    text-decoration: none;
+  }
+
+  .reading-card__cover {
+    display: grid;
+    place-items: center;
+    align-self: center;
+    width: 6.5rem;
+  }
+  .reading-card__cover img {
+    width: 6.5rem;
+    height: 9.75rem;
+    object-fit: cover;
+    border-radius: 4px;
+    /* 立方体封面：微微一转，比正面贴图有厚度 */
+    transform: perspective(900px) rotateY(-7deg) rotateX(1.5deg);
+    box-shadow:
+      14px 20px 40px -18px rgba(0, 0, 0, 0.55),
+      0 0 0 1px color-mix(in srgb, var(--text) 12%, transparent);
+    transition: transform 0.45s cubic-bezier(0.2, 0.7, 0.2, 1);
+  }
+  .reading-card:hover .reading-card__cover img {
+    transform: perspective(900px) rotateY(-10deg) rotateX(2deg) translateY(-3px);
+  }
+  .cover-fallback {
+    display: grid;
+    place-items: center;
+    width: 6.5rem;
+    height: 9.75rem;
+    border-radius: 4px;
+    border: 1px solid var(--border-strong);
+    background: var(--bg-soft);
+    font-family: var(--font-serif);
+    font-size: 1.5rem;
+    color: var(--text-soft);
+  }
+
+  .reading-card__kicker {
+    margin: 0.1rem 0 0.55rem;
+    font-size: 0.6563rem;
+    letter-spacing: 0.22em;
+    color: var(--text-faint);
+  }
+  .reading-card__title {
+    margin: 0 0 0.4rem;
+    font-family: var(--font-serif);
+    font-size: 1.5rem;
+    font-weight: 500;
+    line-height: 1.3;
+    letter-spacing: 0.01em;
+  }
+  .reading-card__meta {
+    margin: 0 0 0.75rem;
+    font-size: 0.7188rem;
+    letter-spacing: 0.05em;
+    color: var(--text-faint);
+  }
+  .reading-card__note {
+    margin: 0 0 1.25rem;
+    font-size: 0.8125rem;
+    line-height: 1.85;
+    color: var(--text-soft);
+    max-width: 46em;
+  }
+
+  /* 通栏进度条：2px 细线 + 发光端点 + 衬线百分比 */
+  .reading-card__prog {
+    display: flex;
+    align-items: center;
+    gap: 1rem;
+  }
+  .track {
+    position: relative;
+    flex: 1;
+    height: 2px;
+    border-radius: 2px;
+    background: color-mix(in srgb, var(--text) 10%, transparent);
+  }
+  .fill {
+    position: absolute;
+    inset: 0 auto 0 0;
+    border-radius: 2px;
+    background: linear-gradient(
+      90deg,
+      var(--accent),
+      color-mix(in srgb, var(--accent) 45%, #fff)
+    );
+  }
+  .fill::after {
+    content: '';
+    position: absolute;
+    right: -3px;
+    top: 50%;
+    width: 6px;
+    height: 6px;
+    transform: translateY(-50%);
+    border-radius: 50%;
+    background: color-mix(in srgb, var(--accent) 50%, #fff);
+    box-shadow: 0 0 10px 1px color-mix(in srgb, var(--accent) 70%, transparent);
+  }
+  .pct {
+    flex: none;
+    font-family: var(--font-serif);
+    font-size: 1.1875rem;
+    font-variant-numeric: tabular-nums;
+  }
+  .pct small {
+    margin-left: 1px;
+    font-size: 0.625rem;
+    color: var(--text-faint);
+  }
+  .left {
+    flex: none;
+    margin-left: auto;
+    font-size: 0.6563rem;
+    letter-spacing: 0.08em;
+    color: var(--text-faint);
+    white-space: nowrap;
+  }
+
+  /* ---------- 读完：按年份的封面墙 ---------- */
+  .shelf-year-group + .shelf-year-group {
+    margin-top: 2.4rem;
+  }
+  .shelf-year {
+    display: flex;
+    align-items: baseline;
+    gap: 0.75rem;
+    margin: 1.9rem 0 1.15rem;
+  }
+  .shelf-year-group:first-of-type .shelf-year {
+    margin-top: 0.2rem;
+  }
+  .shelf-year strong {
+    font-family: var(--font-serif);
+    font-size: 1.625rem;
+    font-weight: 400;
+    letter-spacing: 0.03em;
+    line-height: 1;
+  }
+  .shelf-year span {
+    font-size: 0.6563rem;
+    letter-spacing: 0.16em;
+    color: var(--text-faint);
+  }
+  .shelf-grid {
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(8.5rem, 1fr));
+    gap: 2.2rem 1.7rem;
+  }
+  .book-tile {
+    color: inherit;
+    text-decoration: none;
+    min-width: 0;
+  }
+  .book-tile:hover {
+    text-decoration: none;
+  }
+  .book-tile__cover {
+    display: block;
+  }
+  .book-tile__cover img {
+    width: 100%;
+    aspect-ratio: 2 / 3;
+    object-fit: cover;
+    border-radius: 4px;
+    box-shadow:
+      0 22px 40px -18px rgba(0, 0, 0, 0.5),
+      0 0 0 1px color-mix(in srgb, var(--text) 10%, transparent);
+    transition:
+      transform 0.4s cubic-bezier(0.2, 0.7, 0.2, 1),
+      box-shadow 0.4s ease;
+  }
+  .book-tile:hover .book-tile__cover img {
+    transform: translateY(-8px);
+    box-shadow:
+      0 32px 54px -20px rgba(0, 0, 0, 0.55),
+      0 0 0 1px color-mix(in srgb, var(--accent) 32%, transparent);
+  }
+  .book-tile__cover .cover-fallback {
+    width: 100%;
+    aspect-ratio: 2 / 3;
+    height: auto;
+  }
+  .book-tile h4 {
+    margin: 0.85rem 0 0.15rem;
+    font-family: var(--font-serif);
+    font-size: 0.8438rem;
+    font-weight: 500;
+    line-height: 1.5;
+  }
+  .book-tile p {
+    margin: 0;
+    font-size: 0.7188rem;
+    letter-spacing: 0.02em;
+    color: var(--text-faint);
+  }
+  .book-tile__stars {
+    margin-top: 0.35rem;
+    font-size: 0.6563rem;
+    letter-spacing: 2px;
+    color: var(--accent);
+  }
+  .book-tile__stars span {
+    opacity: 0.22;
+  }
+
+  /* ---------- 响应式 ---------- */
+  @media (max-width: 46rem) {
+    .shelf-hero {
+      flex-direction: column;
+      align-items: flex-start;
+      gap: 1.35rem;
+    }
+    .shelf-hero__stats {
+      padding: 1.1rem 0 0;
+      border-left: 0;
+      border-top: 1px solid color-mix(in srgb, var(--text) 10%, transparent);
+      width: 100%;
+    }
+  }
+  @media (max-width: 40rem) {
+    .shelf-hero {
+      padding: 1.5rem 1.25rem 1.35rem;
+    }
+    .reading-card {
+      grid-template-columns: 4.6rem minmax(0, 1fr);
+      gap: 1.1rem;
+      padding: 1.2rem 1.15rem;
+    }
+    .reading-card__cover,
+    .reading-card__cover img,
+    .reading-card__cover .cover-fallback {
+      width: 4.6rem;
+      height: 6.9rem;
+    }
+    .reading-card__title {
+      font-size: 1.1875rem;
+    }
+    .reading-card__note {
+      font-size: 0.7813rem;
+      margin-bottom: 1rem;
+    }
+    .reading-card__prog {
+      gap: 0.7rem;
+    }
+    .pct {
+      font-size: 1rem;
+    }
+    .left {
+      display: none;
+    }
+    .shelf-grid {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 1.6rem 1rem;
+    }
+    .book-tile h4 {
+      font-size: 0.8125rem;
+    }
+  }
+</style>
+
+

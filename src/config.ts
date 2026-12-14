@@ -2,9 +2,11 @@
  * 站点级配置：改这里就能换掉全站文案，不必翻模板。
  *
  * 有两块数据单独放在 src/data/*.json 里，因为写作台要能直接改：
- *   src/data/afterwork.json        下班后清单（在读 / 在玩 / 在听）
+ *   src/data/afterwork.json        下班后清单（在玩 / 在听）
  *   src/data/note-categories.json  说说分类标签（名称 + 颜色 + 顺序）
- * 手改 JSON 和手改这里等价，写作台的「站点」面板写的就是这两个文件。
+ *   src/data/books.json            书架（在读 / 读完、进度、感悟、摘抄）
+ * 手改 JSON 和手改这里等价，写作台的「站点」「书架」面板写的就是这几个文件。
+ * 「下班后清单」里的「在读」已经并入书架，数据源统一是 books.json。
  */
 import afterworkData from './data/afterwork.json';
 import categoryData from './data/note-categories.json';
@@ -37,6 +39,7 @@ export const SITE = {
     { text: '首页', href: '/' },
     { text: '文章', href: '/posts' },
     { text: '说说', href: '/notes' },
+    { text: '书架', href: '/books' },
     { text: '关于', href: '/about' },
   ],
   /** 社交链接，留空则不显示 */
@@ -152,33 +155,26 @@ export const SITE = {
 } as const;
 
 /**
- * 首页「下班后清单」——三张卡：在读 / 在玩 / 在听。
+ * 首页「下班后清单」——在玩 / 在听 两张卡。
  *
  * 数据在 src/data/afterwork.json（写作台「站点」面板可以直接改）。
  * 只改数据、不加结构：想停用某一栏，把对应数组留空即可（空的整卡不渲染）。
  *
- * - reading.books：progress 写 0–100，等于 100 时显示「已读完」
+ * 「在读」不在这个文件里了：书籍信息（封面 / 页数 / 进度 / 感悟）字段太多，
+ * 统一搬到 src/data/books.json，首页和 /books 共用同一份数据。
+ *
  * - playing.games：note 是一句备注，可留空
  * - listening.artists：歌手 / 乐队名，纯文字标签
  */
-export interface AfterWorkBook {
-  title: string;
-  author?: string;
-  /** 阅读进度 0–100，100 表示读完 */
-  progress: number;
-}
-
 export interface AfterWorkGame {
   name: string;
   note?: string;
 }
 
 export const AFTERWORK: {
-  reading: { books: AfterWorkBook[] };
   playing: { games: AfterWorkGame[] };
   listening: { desc?: string; artists: string[] };
 } = afterworkData as {
-  reading: { books: AfterWorkBook[] };
   playing: { games: AfterWorkGame[] };
   listening: { desc?: string; artists: string[] };
 };

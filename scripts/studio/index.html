@@ -38,7 +38,8 @@
     <div class="topbar__right">
       <span id="gitPill" class="pill" title="仓库状态">…</span>
       <button id="btnLibrary" class="btn btn--ghost" type="button" title="内容库（Ctrl+K）">内容库</button>
-      <button id="btnSite" class="btn btn--ghost" type="button" title="站点配置：说说分类、在读 / 在玩 / 在听">站点</button>
+      <button id="btnBooks" class="btn btn--ghost" type="button" title="书架：加书 / 进度 / 感悟 / 豆瓣查询">书架</button>
+      <button id="btnSite" class="btn btn--ghost" type="button" title="站点配置：说说分类、在玩 / 在听">站点</button>
       <button id="btnNew" class="btn btn--ghost" type="button">新建</button>
       <button id="btnPreviewToggle" class="btn btn--ghost btn--sm btn--preview-toggle" type="button" title="显示 / 隐藏预览">预览</button>
       <button id="btnTheme" class="iconbtn" type="button" title="切换日间 / 夜间">
@@ -246,21 +247,12 @@
     <div class="library__head library__head--site">
       <div>
         <h2 class="site__title">站点配置</h2>
-        <p class="site__sub">首页下班后清单 · 说说分类标签</p>
+        <p class="site__sub">在玩 / 在听 · 说说分类标签（书籍去「书架」面板）</p>
       </div>
       <button id="btnSiteClose" class="iconbtn" type="button" title="关闭（Esc）">✕</button>
     </div>
 
     <div class="site__body" id="siteBody">
-
-      <section class="site-block">
-        <div class="site-block__head">
-          <h3>在读</h3>
-          <span class="site-block__hint">进度 0–100，填 100 显示「已读完」</span>
-        </div>
-        <div id="siteBooks" class="site-rows"></div>
-        <button id="btnAddBook" class="btn btn--ghost btn--sm" type="button">+ 加一本</button>
-      </section>
 
       <section class="site-block">
         <div class="site-block__head">
@@ -304,6 +296,138 @@
       <div class="site__actions">
         <button id="btnSiteSave" class="btn btn--solid" type="button">保存</button>
         <button id="btnSitePublish" class="btn btn--primary" type="button">保存并发布</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="overlay" id="bookOverlay">
+  <div class="library library--books" role="dialog" aria-label="书架">
+    <div class="library__head library__head--site">
+      <div>
+        <h2 class="site__title">书架</h2>
+        <p class="site__sub">在读 / 读完 · 封面 · 感悟与摘抄 · 豆瓣自动填</p>
+      </div>
+      <button id="btnBookClose" class="iconbtn" type="button" title="关闭（Esc）">✕</button>
+    </div>
+
+    <div class="books__body">
+      <aside class="books__list">
+        <div class="books__list-head">
+          <span>书目</span>
+          <span id="bookCount">0 本</span>
+        </div>
+        <div class="books__rows" id="bookList"></div>
+      </aside>
+
+      <section class="books__form">
+        <p class="books__placeholder" id="bookPlaceholder">左边选一本书，或者点下面的「＋ 新书」。</p>
+
+        <div class="book-fields" id="bookFields" hidden>
+          <!-- 豆瓣查询 -->
+          <div class="book-row">
+            <label class="book-label" for="bkQuery">豆瓣</label>
+            <input id="bkQuery" class="site-input site-input--grow" type="text" placeholder="书名，或直接粘贴豆瓣链接" />
+            <button id="btnBkSearch" class="btn btn--ghost btn--sm" type="button">查询</button>
+          </div>
+          <div class="book-results" id="bkResults"></div>
+
+          <!-- 封面 -->
+          <div class="book-row book-row--cover">
+            <span class="book-label">封面</span>
+            <span class="book-cover" id="bkCoverBox"><span class="book-cover__none">无</span></span>
+            <button id="btnBkUpload" class="btn btn--ghost btn--sm" type="button">上传</button>
+            <button id="btnBkFromDouban" class="btn btn--ghost btn--sm" type="button">用豆瓣封面</button>
+            <button id="btnBkCoverClear" class="linkbtn" type="button">清除</button>
+          </div>
+          <input type="file" id="bkFile" accept="image/*" hidden />
+
+          <!-- 基本信息 -->
+          <div class="book-row">
+            <label class="book-label" for="bkTitle">书名</label>
+            <input id="bkTitle" class="site-input site-input--grow" type="text" maxlength="80" />
+          </div>
+          <div class="book-row">
+            <label class="book-label" for="bkAuthor">作者</label>
+            <input id="bkAuthor" class="site-input" type="text" maxlength="60" />
+            <label class="book-label book-label--inline" for="bkNation">国籍</label>
+            <input id="bkNation" class="site-input site-input--xs" type="text" maxlength="20" placeholder="日本" />
+            <label class="book-label book-label--inline" for="bkTranslator">译者</label>
+            <input id="bkTranslator" class="site-input site-input--sm" type="text" maxlength="40" placeholder="可空" />
+          </div>
+          <div class="book-row">
+            <label class="book-label" for="bkPublisher">出版社</label>
+            <input id="bkPublisher" class="site-input" type="text" maxlength="60" />
+            <label class="book-label book-label--inline" for="bkYear">年份</label>
+            <input id="bkYear" class="site-input site-input--xs" type="text" maxlength="20" placeholder="2001" />
+            <label class="book-label book-label--inline" for="bkPages">页数</label>
+            <input id="bkPages" class="site-input site-input--xs" type="number" min="0" max="20000" step="1" />
+          </div>
+
+          <!-- 状态 -->
+          <div class="book-row">
+            <label class="book-label" for="bkStatus">状态</label>
+            <select id="bkStatus" class="site-input site-input--sm">
+              <option value="reading">在读</option>
+              <option value="finished">读完</option>
+            </select>
+            <label class="book-label book-label--inline" for="bkProgress" id="bkProgressLabel">进度</label>
+            <label class="site-progress" title="阅读进度">
+              <input id="bkProgress" type="number" min="0" max="100" step="1" /><span>%</span>
+            </label>
+            <label class="book-label book-label--inline" for="bkFinishedAt" id="bkFinishedLabel">读完于</label>
+            <input id="bkFinishedAt" class="site-input site-input--sm" type="date" />
+          </div>
+
+          <div class="book-row">
+            <label class="book-label" for="bkNote">短评</label>
+            <input id="bkNote" class="site-input site-input--grow" type="text" maxlength="200" placeholder="一句话，显示在首页和书架列表的卡上" />
+          </div>
+
+          <div class="book-row">
+            <label class="book-label" for="bkRating">评分</label>
+            <select id="bkRating" class="site-input site-input--xs">
+              <option value="0">未评</option>
+              <option value="5">★★★★★</option>
+              <option value="4">★★★★</option>
+              <option value="3">★★★</option>
+              <option value="2">★★</option>
+              <option value="1">★</option>
+            </select>
+            <label class="book-label book-label--inline" for="bkSlug">链接</label>
+            <span class="book-slug-prefix">/books/</span>
+            <input id="bkSlug" class="site-input site-input--sm" type="text" maxlength="60" placeholder="zhaomen" />
+          </div>
+
+          <div class="book-row book-row--stack">
+            <label class="book-label" for="bkIntro">内容简介</label>
+            <textarea id="bkIntro" class="book-textarea" rows="5" maxlength="4000"></textarea>
+          </div>
+
+          <div class="book-row book-row--stack">
+            <label class="book-label" for="bkReview">我的感悟</label>
+            <textarea id="bkReview" class="book-textarea" rows="7" maxlength="8000" placeholder="空行分段。这部分就是详情页的主体。"></textarea>
+          </div>
+
+          <div class="book-row book-row--stack">
+            <label class="book-label" for="bkQuotes">摘抄</label>
+            <textarea id="bkQuotes" class="book-textarea" rows="4" placeholder="一行一条，会排成引用块。"></textarea>
+          </div>
+
+          <div class="book-row book-row--tail">
+            <span class="book-douban-link" id="bkDoubanLink"></span>
+            <button id="btnBkDelete" class="linkbtn linkbtn--danger" type="button">删除这本书</button>
+          </div>
+        </div>
+      </section>
+    </div>
+
+    <div class="library__foot">
+      <span id="bookHint">改完点保存，再点发布才会提交到仓库</span>
+      <div class="site__actions">
+        <button id="btnBookAdd" class="btn btn--ghost btn--sm" type="button">＋ 新书</button>
+        <button id="btnBookSave" class="btn btn--solid" type="button">保存</button>
+        <button id="btnBookPublish" class="btn btn--primary" type="button">保存并发布</button>
       </div>
     </div>
   </div>

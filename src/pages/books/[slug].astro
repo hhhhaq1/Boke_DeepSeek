@@ -1,0 +1,508 @@
+---
+/**
+ * 书架详情页：/books/<slug>/
+ *
+ * 一本书一页，和文章页一个思路：静态生成，不依赖任何接口。
+ * 左栏封面在宽屏吸顶，右栏是「事实表 → 简介 → 感悟 → 摘抄」。
+ *
+ * 感悟 / 摘抄留空时整段不渲染，所以刚加进来的书也不会出现空标题。
+ */
+import BaseLayout from '../../layouts/BaseLayout.astro';
+import { BOOKS, bookMeta, remainingPages, type Book } from '../../utils/books';
+
+export function getStaticPaths() {
+  return BOOKS.map((book) => ({ params: { slug: book.slug }, props: { book } }));
+}
+
+interface Props {
+  book: Book;
+}
+
+const { book } = Astro.props;
+
+const isFinished = book.status === 'finished';
+/** 多段文本按空行拆成段落 */
+const paragraphs = (text: string) =>
+  text
+    .split(/\n+/)
+    .map((p) => p.trim())
+    .filter(Boolean);
+
+const introParas = paragraphs(book.intro ?? '');
+const reviewParas = paragraphs(book.review ?? '');
+
+/** 事实表：只放有值的字段，避免出现一排「—」 */
+const facts = [
+  { label: '作者', value: book.author },
+  { label: '国籍', value: book.nationality },
+  { label: '译者', value: book.translator },
+  { label: '出版社', value: book.publisher },
+  { label: '出版年', value: book.year },
+  { label: '页数', value: book.pages ? `${book.pages} 页` : '' },
+].filter((f) => !!f.value);
+
+/** 上一本 / 下一本按 books.json 的数组顺序走 */
+const index = BOOKS.findIndex((b) => b.slug === book.slug);
+const prev = index > 0 ? BOOKS[index - 1] : undefined;
+const next = index < BOOKS.length - 1 ? BOOKS[index + 1] : undefined;
+---
+
+<BaseLayout
+  title={book.title}
+  description={`${book.title} · ${bookMeta(book)}${book.note ? ` —— ${book.note}` : ''}`}
+  type="article"
+>
+  <a class="back" href="/books/">
+    <svg width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" aria-hidden="true">
+      <path d="M14.5 5.5 7 13l7.5 7.5" />
+    </svg>
+    书架
+  </a>
+
+  <article class="book">
+    <div class="book__cover">
+      {
+        book.cover ? (
+          <img src={book.cover} alt={`《${book.title}》封面`} />
+        ) : (
+          <span class="cover-fallback">{book.title.slice(0, 1)}</span>
+        )
+      }
+      {isFinished && book.rating > 0 && (
+        <p class="book__stars" aria-label={`评分 ${book.rating} / 5`}>
+          {'★'.repeat(book.rating)}
+          <span>{'★'.repeat(5 - book.rating)}</span>
+        </p>
+      )}
+    </div>
+
+    <div class="book__main">
+      <p class="book__kicker">
+        {isFinished ? 'FINISHED' : `READING · ${book.progress}%`}
+      </p>
+      <h1>{book.title}</h1>
+      <p class="book__byline">
+        {book.author}
+        {book.nationality && <span class="book__nation">{book.nationality}</span>}
+      </p>
+
+      {facts.length > 0 && (
+        <dl class="book__facts">
+          {facts.map((f) => (
+            <div>
+              <dt>{f.label}</dt>
+              <dd>{f.value}</dd>
+            </div>
+          ))}
+        </dl>
+      )}
+
+      {
+        !isFinished && (
+          <div class="book__prog">
+            <span class="track">
+              <span class="fill" style={`width:${book.progress}%`} />
+            </span>
+            <span class="pct">
+              {book.progress}
+              <small>%</small>
+            </span>
+            <span class="left">{remainingPages(book)}</span>
+          </div>
+        )
+      }
+
+      {
+        isFinished && book.finishedAt && (
+          <p class="book__done">
+            {book.finishedAt.slice(0, 4)} 年 {Number(book.finishedAt.slice(5, 7))} 月读完
+          </p>
+        )
+      }
+
+      {
+        book.douban && (
+          <a class="book__douban" href={book.douban} target="_blank" rel="noopener noreferrer">
+            豆瓣条目
+            <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true">
+              <path d="M8 16 16 8M9.5 8H16v6.5" />
+            </svg>
+          </a>
+        )
+      }
+    </div>
+  </article>
+
+  {
+    introParas.length > 0 && (
+      <section class="book-sec">
+        <h2>内容简介</h2>
+        <div class="prose">
+          {introParas.map((p) => (
+            <p>{p}</p>
+          ))}
+        </div>
+      </section>
+    )
+  }
+
+  {
+    reviewParas.length > 0 && (
+      <section class="book-sec">
+        <h2>我的感悟</h2>
+        <div class="prose prose--review">
+          {reviewParas.map((p) => (
+            <p>{p}</p>
+          ))}
+        </div>
+      </section>
+    )
+  }
+
+  {
+    book.quotes.length > 0 && (
+      <section class="book-sec">
+        <h2>摘抄</h2>
+        <ul class="quotes">
+          {book.quotes.map((q) => (
+            <li>{q}</li>
+          ))}
+        </ul>
+      </section>
+    )
+  }
+
+  {
+    (prev || next) && (
+      <nav class="pager" aria-label="书架翻页">
+        {prev ? (
+          <a class="pager__item pager__item--prev" href={`/books/${prev.slug}/`}>
+            <span class="pager__dir">上一本</span>
+            <span class="pager__title">{prev.title}</span>
+          </a>
+        ) : (
+          <span />
+        )}
+        {next && (
+          <a class="pager__item pager__item--next" href={`/books/${next.slug}/`}>
+            <span class="pager__dir">下一本</span>
+            <span class="pager__title">{next.title}</span>
+          </a>
+        )}
+      </nav>
+    )
+  }
+</BaseLayout>
+
+<style>
+  /* ---------- 返回 ---------- */
+  .back {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    margin-bottom: 1.9rem;
+    font-size: 0.7813rem;
+    letter-spacing: 0.06em;
+    color: var(--text-faint);
+    text-decoration: none;
+  }
+  .back:hover {
+    color: var(--accent);
+    text-decoration: none;
+  }
+  .back svg {
+    opacity: 0.9;
+  }
+
+  /* ---------- 头部：左封面 + 右事实 ---------- */
+  .book {
+    display: grid;
+    grid-template-columns: 13rem minmax(0, 1fr);
+    gap: 3rem;
+    align-items: start;
+    padding-bottom: 2.6rem;
+    border-bottom: 1px solid var(--border);
+  }
+  .book__cover {
+    position: sticky;
+    top: 5.5rem;
+  }
+  .book__cover img {
+    width: 100%;
+    aspect-ratio: 2 / 3;
+    object-fit: cover;
+    border-radius: 5px;
+    transform: perspective(1100px) rotateY(-6deg) rotateX(1deg);
+    box-shadow:
+      22px 30px 60px -26px rgba(0, 0, 0, 0.55),
+      0 0 0 1px color-mix(in srgb, var(--text) 12%, transparent);
+  }
+  .cover-fallback {
+    display: grid;
+    place-items: center;
+    width: 100%;
+    aspect-ratio: 2 / 3;
+    border-radius: 5px;
+    border: 1px solid var(--border-strong);
+    background: var(--bg-soft);
+    font-family: var(--font-serif);
+    font-size: 2rem;
+    color: var(--text-soft);
+  }
+  .book__stars {
+    margin: 1rem 0 0;
+    font-size: 0.6875rem;
+    letter-spacing: 3px;
+    color: var(--accent);
+  }
+  .book__stars span {
+    opacity: 0.22;
+  }
+
+  .book__kicker {
+    margin: 0.3rem 0 0.7rem;
+    font-size: 0.6875rem;
+    letter-spacing: 0.22em;
+    color: var(--text-faint);
+  }
+  .book__main h1 {
+    margin: 0 0 0.5rem;
+    font-family: var(--font-serif);
+    font-size: clamp(1.7rem, 4.4vw, 2.35rem);
+    font-weight: 500;
+    line-height: 1.25;
+    letter-spacing: 0.01em;
+  }
+  .book__byline {
+    display: flex;
+    align-items: center;
+    gap: 0.55rem;
+    margin: 0 0 1.4rem;
+    font-size: 0.9375rem;
+    color: var(--text-soft);
+  }
+  .book__nation {
+    padding: 0.1rem 0.45rem;
+    border-radius: 999px;
+    border: 1px solid var(--border);
+    background: var(--bg-soft);
+    font-size: 0.6875rem;
+    letter-spacing: 0.04em;
+    color: var(--text-faint);
+  }
+
+  /* 事实表：细线分隔的小字距标签，像书的版权页 */
+  .book__facts {
+    display: grid;
+    grid-template-columns: repeat(auto-fit, minmax(7.5rem, 1fr));
+    gap: 0.85rem 1.2rem;
+    margin: 0 0 1.6rem;
+    padding: 1.05rem 0 1.1rem;
+    border-top: 1px solid var(--border);
+    border-bottom: 1px solid var(--border);
+  }
+  .book__facts dt {
+    margin-bottom: 0.2rem;
+    font-size: 0.625rem;
+    letter-spacing: 0.16em;
+    color: var(--text-faint);
+  }
+  .book__facts dd {
+    margin: 0;
+    font-size: 0.8125rem;
+    color: var(--text-soft);
+    line-height: 1.5;
+  }
+
+  .book__prog {
+    display: flex;
+    align-items: center;
+    gap: 1rem;
+    margin-bottom: 0.9rem;
+  }
+  .track {
+    position: relative;
+    flex: 1;
+    height: 2px;
+    border-radius: 2px;
+    background: color-mix(in srgb, var(--text) 10%, transparent);
+  }
+  .fill {
+    position: absolute;
+    inset: 0 auto 0 0;
+    border-radius: 2px;
+    background: linear-gradient(
+      90deg,
+      var(--accent),
+      color-mix(in srgb, var(--accent) 45%, #fff)
+    );
+  }
+  .fill::after {
+    content: '';
+    position: absolute;
+    right: -3px;
+    top: 50%;
+    width: 6px;
+    height: 6px;
+    transform: translateY(-50%);
+    border-radius: 50%;
+    background: color-mix(in srgb, var(--accent) 50%, #fff);
+    box-shadow: 0 0 10px 1px color-mix(in srgb, var(--accent) 70%, transparent);
+  }
+  .pct {
+    flex: none;
+    font-family: var(--font-serif);
+    font-size: 1.125rem;
+    font-variant-numeric: tabular-nums;
+  }
+  .pct small {
+    margin-left: 1px;
+    font-size: 0.625rem;
+    color: var(--text-faint);
+  }
+  .left {
+    flex: none;
+    font-size: 0.6563rem;
+    letter-spacing: 0.08em;
+    color: var(--text-faint);
+    white-space: nowrap;
+  }
+  .book__done {
+    margin: 0 0 0.9rem;
+    font-size: 0.7188rem;
+    letter-spacing: 0.06em;
+    color: var(--text-faint);
+  }
+  .book__douban {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.3rem;
+    font-size: 0.7188rem;
+    letter-spacing: 0.05em;
+    color: var(--text-faint);
+    text-decoration: none;
+    border-bottom: 1px solid var(--border);
+    padding-bottom: 0.1rem;
+  }
+  .book__douban:hover {
+    color: var(--accent);
+    border-color: color-mix(in srgb, var(--accent) 50%, transparent);
+    text-decoration: none;
+  }
+
+  /* ---------- 正文段落 ---------- */
+  .book-sec {
+    margin: 2.4rem 0 0;
+  }
+  .book-sec h2 {
+    display: flex;
+    align-items: center;
+    gap: 0.8rem;
+    margin: 0 0 1.1rem;
+    font-size: 0.8125rem;
+    font-weight: 600;
+    letter-spacing: 0.08em;
+    color: var(--text-soft);
+  }
+  .book-sec h2::after {
+    content: '';
+    flex: 1;
+    height: 1px;
+    background: linear-gradient(
+      90deg,
+      var(--border),
+      transparent
+    );
+  }
+  .prose p {
+    margin: 0 0 1.05rem;
+    font-size: 0.9063rem;
+    line-height: 1.95;
+    color: var(--text-soft);
+    text-align: justify;
+  }
+  .prose p:last-child {
+    margin-bottom: 0;
+  }
+  /* 感悟是自己的话，字大一点、颜色重一点，和简介区分开 */
+  .prose--review p {
+    font-size: 0.9375rem;
+    color: var(--text);
+  }
+
+  .quotes {
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  .quotes li {
+    position: relative;
+    margin-bottom: 1rem;
+    padding: 0.1rem 0 0.1rem 1.15rem;
+    font-family: var(--font-serif);
+    font-size: 0.9375rem;
+    line-height: 1.9;
+    color: var(--text-soft);
+    border-left: 2px solid color-mix(in srgb, var(--accent) 40%, transparent);
+  }
+  .quotes li:last-child {
+    margin-bottom: 0;
+  }
+
+  /* ---------- 翻页 ---------- */
+  .pager {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 1rem;
+    margin-top: 3rem;
+    padding-top: 1.5rem;
+    border-top: 1px solid var(--border);
+  }
+  .pager__item {
+    display: flex;
+    flex-direction: column;
+    gap: 0.25rem;
+    padding: 0.85rem 1rem;
+    border-radius: var(--radius-sm);
+    color: inherit;
+    text-decoration: none;
+    transition: background 0.2s ease;
+  }
+  .pager__item:hover {
+    background: var(--bg-soft);
+    text-decoration: none;
+  }
+  .pager__item--next {
+    text-align: right;
+    align-items: flex-end;
+  }
+  .pager__dir {
+    font-size: 0.625rem;
+    letter-spacing: 0.14em;
+    color: var(--text-faint);
+  }
+  .pager__title {
+    font-family: var(--font-serif);
+    font-size: 0.9375rem;
+    color: var(--text);
+  }
+
+  @media (max-width: 44rem) {
+    .book {
+      grid-template-columns: 8.5rem minmax(0, 1fr);
+      gap: 1.5rem;
+    }
+    .book__cover {
+      position: static;
+    }
+    .book__facts {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 0.7rem 1rem;
+    }
+    .prose p,
+    .prose--review p {
+      font-size: 0.875rem;
+      line-height: 1.9;
+    }
+  }
+</style>

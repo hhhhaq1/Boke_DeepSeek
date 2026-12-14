@@ -2,14 +2,16 @@
 /**
  * 首页「下班后清单」：在读 / 在玩 / 在听三张卡。
  *
- * 数据在 src/config.ts 的 AFTERWORK 里，改内容不用碰这个文件。
+ * 「在读」的数据源是 src/data/books.json（和 /books 共用一份），
+ * 在玩 / 在听 读 src/config.ts 的 AFTERWORK。
  * 数组为空的那一卡不渲染，所以可以只留自己想展示的两栏。
  */
 import Icon from './Icon.astro';
 import { AFTERWORK } from '../config';
+import { getReadingBooks } from '../utils/books';
 
-const { reading, playing, listening } = AFTERWORK;
-const books = reading.books;
+const books = getReadingBooks();
+const { playing, listening } = AFTERWORK;
 const games = playing.games;
 const artists = listening.artists;
 const hasAny = books.length > 0 || games.length > 0 || artists.length > 0 || !!listening.desc;
@@ -23,6 +25,7 @@ const hasAny = books.length > 0 || games.length > 0 || artists.length > 0 || !!l
           <Icon name="list" class="section-head__icon" />
           下班后清单
         </h2>
+        <a class="section-head__more" href="/books/">书架</a>
       </div>
 
       <p class="after-hint">打卡之外，还有这些在占着我的时间。</p>
@@ -35,10 +38,10 @@ const hasAny = books.length > 0 || games.length > 0 || artists.length > 0 || !!l
               在读
             </h3>
             {books.map((book) => (
-              <div class="after-row">
+              <a class="after-row" href={`/books/${book.slug}/`}>
                 <div class="after-row__line">
                   <span class="after-row__name">
-                    {book.title}
+                    《{book.title}》
                     {book.author && <span class="after-row__author"> · {book.author}</span>}
                   </span>
                   {book.progress >= 100 ? (
@@ -50,7 +53,7 @@ const hasAny = books.length > 0 || games.length > 0 || artists.length > 0 || !!l
                 <div class="after-bar">
                   <i style={`width:${Math.max(0, Math.min(100, book.progress))}%`} />
                 </div>
-              </div>
+              </a>
             ))}
           </section>
         )}
@@ -147,9 +150,20 @@ const hasAny = books.length > 0 || games.length > 0 || artists.length > 0 || !!l
     line-height: 1.6;
   }
 
-  /* 在读：书名 + 进度条 */
+  /* 在读：书名 + 进度条（整行可点，跳到 /books/<slug>/） */
   .after-row {
+    display: block;
     margin-bottom: 0.75rem;
+    color: inherit;
+    text-decoration: none;
+    border-radius: var(--radius-sm);
+    transition: background 0.18s ease;
+  }
+  .after-row:hover {
+    text-decoration: none;
+  }
+  .after-row:hover .after-row__name {
+    color: var(--accent);
   }
   .after-row:last-child {
     margin-bottom: 0.1rem;

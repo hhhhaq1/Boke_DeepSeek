@@ -10,6 +10,7 @@
 import type { APIContext } from 'astro';
 import { getSortedPosts } from '../utils/posts';
 import { getSortedNotes } from '../utils/notes';
+import { BOOKS } from '../utils/books';
 
 /** 把 URL 片段安全地编码（保留斜杠） */
 function encodePath(p: string): string {
@@ -24,7 +25,7 @@ export async function GET(context: APIContext) {
   const [posts, notes] = await Promise.all([getSortedPosts(), getSortedNotes()]);
 
   /** 静态页面（不再有 /archive/ 和 /tags/，文章列表统一在 /posts/） */
-  const staticPaths = ['/', '/posts/', '/notes/', '/about/'];
+  const staticPaths = ['/', '/posts/', '/notes/', '/books/', '/about/'];
 
   const urls: { loc: string; lastmod?: string; priority: string }[] = [
     ...staticPaths.map((p) => ({ loc: `${site}${p}`, priority: p === '/' ? '1.0' : '0.6' })),
@@ -37,6 +38,11 @@ export async function GET(context: APIContext) {
     ...notes.map((note) => ({
       loc: `${site}/notes/${encodePath(note.id)}/`,
       lastmod: note.data.pubDate.toISOString(),
+      priority: '0.5',
+    })),
+    // 每本书一个详情页
+    ...BOOKS.map((book) => ({
+      loc: `${site}/books/${encodePath(book.slug)}/`,
       priority: '0.5',
     })),
   ];

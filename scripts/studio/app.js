@@ -931,9 +931,9 @@ function setType(type, { force = false } = {}) {
   status(type === 'note' ? '新建说说' : '新建文章');
 }
 
-/* ---------------- 站点配置（说说分类 / 在读 / 在玩 / 在听） ---------------- */
+/* ---------------- 站点配置（说说分类 / 在玩 / 在听） ---------------- */
 
-const siteState = { categories: [], books: [], games: [] };
+const siteState = { categories: [], games: [] };
 
 const hexSafe = (c) => (/^#[0-9a-fA-F]{6}$/.test(String(c || '')) ? String(c) : '#94a3b8');
 
@@ -952,20 +952,6 @@ function renderSiteCats() {
       .join('') || siteEmpty('还没有分类，点下面加一个。');
 }
 
-function renderSiteBooks() {
-  $('siteBooks').innerHTML =
-    siteState.books
-      .map(
-        (b, i) => `<div class="site-row" data-book="${i}">
-        <input class="site-input site-input--grow" type="text" maxlength="60" value="${escapeHtml(b.title || '')}" placeholder="书名，如《窄门》" aria-label="书名" />
-        <input class="site-input site-input--sm" type="text" maxlength="40" value="${escapeHtml(b.author || '')}" placeholder="作者（可空）" aria-label="作者" />
-        <label class="site-progress" title="阅读进度"><input type="number" min="0" max="100" step="1" value="${Number(b.progress) || 0}" aria-label="进度" /><span>%</span></label>
-        <button class="linkbtn" type="button" data-del-book="${i}">删除</button>
-      </div>`
-      )
-      .join('') || siteEmpty('书架上空着，首页这张卡会自动隐藏。');
-}
-
 function renderSiteGames() {
   $('siteGames').innerHTML =
     siteState.games
@@ -981,7 +967,6 @@ function renderSiteGames() {
 
 function renderSite() {
   renderSiteCats();
-  renderSiteBooks();
   renderSiteGames();
 }
 
@@ -990,11 +975,6 @@ function syncSite() {
   siteState.categories = [...$('siteCats').querySelectorAll('[data-cat]')].map((row) => ({
     name: row.querySelector('.site-input').value.trim(),
     color: row.querySelector('.site-color').value,
-  }));
-  siteState.books = [...$('siteBooks').querySelectorAll('[data-book]')].map((row) => ({
-    title: row.querySelector('.site-input--grow').value.trim(),
-    author: row.querySelector('.site-input--sm').value.trim(),
-    progress: Number(row.querySelector('input[type="number"]').value) || 0,
   }));
   siteState.games = [...$('siteGames').querySelectorAll('[data-game]')].map((row) => ({
     name: row.querySelector('.site-input--sm').value.trim(),
@@ -1008,7 +988,6 @@ async function openSite() {
   try {
     const data = await api('/api/site');
     siteState.categories = (data.categories || []).map((c) => ({ name: c.name || '', color: hexSafe(c.color) }));
-    siteState.books = data.afterwork?.reading?.books || [];
     siteState.games = data.afterwork?.playing?.games || [];
     $('siteListenDesc').value = data.afterwork?.listening?.desc || '';
     $('siteListenArtists').value = (data.afterwork?.listening?.artists || []).join(', ');
@@ -1042,7 +1021,6 @@ async function saveSite(publish) {
   const payload = {
     categories,
     afterwork: {
-      reading: { books: siteState.books.filter((b) => b.title) },
       playing: { games: siteState.games.filter((g) => g.name) },
       listening: {
         desc: $('siteListenDesc').value.trim(),
@@ -1092,6 +1070,337 @@ async function saveSite(publish) {
   }
 }
 
+/* ---------------- 书架面板（加书 / 豆瓣查询 / 封面 / 排序 / 读完） ---------------- */
+
+const bookState = { books: [], sel: -1, busy: false };
+
+const bkHint = (text) => {
+  $('bookHint').textContent = text;
+};
+
+const bkFields = () => $('bookFields');
+const bkDraft = () => (bookState.sel >= 0 ? bookState.books[bookState.sel] : null);
+
+/** 服务端也会清洗一遍，这里只负责把缺字段补齐，免得表单出现 undefined */
+function normalizeBook(raw) {
+  return {
+    slug: String(raw?.slug || ''),
+    title: String(raw?.title || ''),
+    author: String(raw?.author || ''),
+    nationality: String(raw?.nationality || ''),
+    translator: String(raw?.translator || ''),
+    publisher: String(raw?.publisher || ''),
+    year: String(raw?.year || ''),
+    pages: Number(raw?.pages) || 0,
+    cover: String(raw?.cover || ''),
+    douban: String(raw?.douban || ''),
+    status: raw?.status === 'finished' ? 'finished' : 'reading',
+    progress: Math.max(0, Math.min(100, Number(raw?.progress) || 0)),
+    note: String(raw?.note || ''),
+    intro: String(raw?.intro || ''),
+    review: String(raw?.review || ''),
+    quotes: Array.isArray(raw?.quotes) ? raw.quotes.map((q) => String(q)) : [],
+    rating: Number(raw?.rating) || 0,
+    finishedAt: String(raw?.finishedAt || ''),
+    _remoteCover: '',
+  };
+}
+
+/** 书名 → 英文链接；中文书名会被过滤成空，那就交给服务端退回豆瓣 id */
+const autoSlug = (title) =>
+  String(title || '')
+    .toLowerCase()
+    .replace(/['"《》]/g, '')
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-+|-+$/g, '');
+
+function renderBookList() {
+  const rows = bookState.books.map((b, i) => {
+    const badge =
+      b.status === 'finished' ? '读完' : `${Math.max(0, Math.min(100, Number(b.progress) || 0))}%`;
+    return `<div class="bk-row${i === bookState.sel ? ' is-active' : ''}" data-book-row="${i}">
+      <span class="bk-row__thumb">${b.cover ? `<img src="${escapeHtml(b.cover)}" alt="" />` : '<i></i>'}</span>
+      <span class="bk-row__text">
+        <b>${escapeHtml(b.title || '未命名')}</b>
+        <em>${escapeHtml([b.author, badge].filter(Boolean).join(' · '))}</em>
+      </span>
+      <span class="bk-row__ops">
+        <button class="bk-mini" type="button" data-move="-1" data-idx="${i}" title="上移一位">↑</button>
+        <button class="bk-mini" type="button" data-move="1" data-idx="${i}" title="下移一位">↓</button>
+        <button class="bk-mini" type="button" data-toggle-finish="${i}" title="${b.status === 'finished' ? '改回在读' : '标记读完'}">${b.status === 'finished' ? '↺' : '✓'}</button>
+      </span>
+    </div>`;
+  });
+
+  $('bookList').innerHTML = rows.join('') || '<p class="site-empty">书架还是空的，点下面「＋ 新书」。</p>';
+  $('bookCount').textContent = `${bookState.books.length} 本`;
+}
+
+function renderBookCover() {
+  const b = bkDraft();
+  const box = $('bkCoverBox');
+  box.innerHTML = b?.cover
+    ? `<img src="${escapeHtml(b.cover)}" alt="" />`
+    : '<span class="book-cover__none">无</span>';
+}
+
+function renderBookForm() {
+  const b = bkDraft();
+  $('bookPlaceholder').hidden = !!b;
+  bkFields().hidden = !b;
+  if (!b) return;
+
+  $('bkTitle').value = b.title;
+  $('bkAuthor').value = b.author;
+  $('bkNation').value = b.nationality;
+  $('bkTranslator').value = b.translator;
+  $('bkPublisher').value = b.publisher;
+  $('bkYear').value = b.year;
+  $('bkPages').value = b.pages || '';
+  $('bkStatus').value = b.status;
+  $('bkProgress').value = b.progress;
+  $('bkFinishedAt').value = b.finishedAt;
+  $('bkNote').value = b.note;
+  $('bkRating').value = String(b.rating);
+  $('bkSlug').value = b.slug;
+  $('bkIntro').value = b.intro;
+  $('bkReview').value = b.review;
+  $('bkQuotes').value = b.quotes.join('\n');
+  $('bkDoubanLink').innerHTML = b.douban
+    ? `<a href="${escapeHtml(b.douban)}" target="_blank" rel="noopener">豆瓣条目 ↗</a>`
+    : '';
+  $('bkResults').innerHTML = '';
+  renderBookCover();
+  syncBookStatusUI();
+}
+
+/** 状态切换时只管该管的字段，避免填了进度又被改成读完 */
+function syncBookStatusUI() {
+  const finished = $('bkStatus').value === 'finished';
+  $('bkProgressLabel').hidden = finished;
+  $('bkProgress').parentElement.hidden = finished;
+  $('bkFinishedLabel').hidden = !finished;
+  $('bkFinishedAt').hidden = !finished;
+}
+
+/** 把表单读回选中的那本书 */
+function readBookForm() {
+  const b = bkDraft();
+  if (!b) return;
+  b.title = $('bkTitle').value.trim();
+  b.author = $('bkAuthor').value.trim();
+  b.nationality = $('bkNation').value.trim();
+  b.translator = $('bkTranslator').value.trim();
+  b.publisher = $('bkPublisher').value.trim();
+  b.year = $('bkYear').value.trim();
+  b.pages = Math.max(0, Number($('bkPages').value) || 0);
+  b.status = $('bkStatus').value === 'finished' ? 'finished' : 'reading';
+  b.progress = Math.max(0, Math.min(100, Number($('bkProgress').value) || 0));
+  b.finishedAt = $('bkFinishedAt').value || '';
+  b.note = $('bkNote').value.trim();
+  b.rating = Number($('bkRating').value) || 0;
+  b.slug = $('bkSlug').value.trim();
+  b.intro = $('bkIntro').value;
+  b.review = $('bkReview').value;
+  b.quotes = $('bkQuotes')
+    .value.split('\n')
+    .map((s) => s.trim())
+    .filter(Boolean);
+  if (b.status === 'finished' && !b.finishedAt) b.finishedAt = new Date().toISOString().slice(0, 10);
+}
+
+function selectBook(index) {
+  readBookForm();
+  bookState.sel = index;
+  renderBookList();
+  renderBookForm();
+}
+
+function addBook() {
+  readBookForm();
+  bookState.books.push(normalizeBook({ status: 'reading', progress: 0 }));
+  bookState.sel = bookState.books.length - 1;
+  renderBookList();
+  renderBookForm();
+  $('bkTitle').focus();
+  bkHint('填书名就行，其他可以点「查询」让豆瓣自动补');
+}
+
+async function openBooks() {
+  readBookForm();
+  $('bookOverlay').classList.add('is-open');
+  bkHint('读取中…');
+  try {
+    const data = await api('/api/books');
+    bookState.books = (data.books || []).map(normalizeBook);
+    bookState.sel = bookState.books.length ? 0 : -1;
+    renderBookList();
+    renderBookForm();
+    bkHint('改完点保存，再点发布才会提交到仓库');
+  } catch (err) {
+    bkHint(`读取失败：${err.message}`);
+  }
+}
+
+function closeBooks() {
+  readBookForm();
+  $('bookOverlay').classList.remove('is-open');
+}
+
+function setBookButtons(disabled) {
+  ['btnBookSave', 'btnBookPublish'].forEach((id) => {
+    $(id).disabled = disabled;
+  });
+}
+
+/* ---- 豆瓣 ---- */
+
+function applyDouban(detail) {
+  const b = bkDraft();
+  if (!b) return;
+  b.title = detail.title || b.title;
+  b.author = detail.author || b.author;
+  b.nationality = detail.nationality || b.nationality;
+  b.translator = detail.translator || b.translator;
+  b.publisher = detail.publisher || b.publisher;
+  b.year = detail.year || b.year;
+  b.pages = Number(detail.pages) || b.pages;
+  b.intro = detail.intro || b.intro;
+  b.douban = detail.url || b.douban;
+  b._remoteCover = detail.cover || '';
+  if (!b.slug) b.slug = autoSlug(b.title) || (detail.id ? `book-${detail.id}` : '');
+  renderBookForm();
+  if (b._remoteCover) downloadDoubanCover();
+}
+
+function renderDoubanResults(items) {
+  $('bkResults').innerHTML = items
+    .map(
+      (it) => `<button class="bk-cand" type="button" data-douban-id="${escapeHtml(it.id)}">
+      ${it.cover ? `<img src="${escapeHtml(it.cover)}" alt="" loading="lazy" />` : '<i></i>'}
+      <span><b>${escapeHtml(it.title)}</b><em>${escapeHtml([it.author, it.year].filter(Boolean).join(' · '))}</em></span>
+    </button>`
+    )
+    .join('');
+}
+
+async function runDoubanSearch() {
+  const q = $('bkQuery').value.trim();
+  if (!q) {
+    bkHint('先写个书名，或者把豆瓣链接粘进来');
+    return;
+  }
+  $('bkResults').innerHTML = '';
+  bkHint('正在查豆瓣…');
+  try {
+    const data = await api(`/api/douban?q=${encodeURIComponent(q)}`);
+    if (data.book) {
+      applyDouban(data.book);
+      bkHint('已经从豆瓣填好，检查一下再保存');
+      return;
+    }
+    if (!data.items?.length) {
+      bkHint('没查到。试试加上作者名，比如「窄门 纪德」');
+      return;
+    }
+    renderDoubanResults(data.items);
+    bkHint(`找到 ${data.items.length} 个版本，点一个填入`);
+  } catch (err) {
+    bkHint(`豆瓣查询失败：${err.message}`);
+  }
+}
+
+/** 下载豆瓣封面存到 public/images/books/（不热链人家的图床） */
+async function downloadDoubanCover() {
+  const b = bkDraft();
+  if (!b) return;
+  const remote = b._remoteCover || '';
+  if (!remote) {
+    bkHint('这本书还没有豆瓣封面地址，先「查询」一次');
+    return;
+  }
+  bkHint('下载封面…');
+  try {
+    const qs = new URLSearchParams({ slug: b.slug || autoSlug(b.title) || 'book', url: remote });
+    const data = await api(`/api/bookcover?${qs}`);
+    b.cover = data.url;
+    b._remoteCover = '';
+    renderBookCover();
+    bkHint(`封面已存 ${data.url}`);
+  } catch (err) {
+    bkHint(`封面下载失败：${err.message}（可以先手动上传）`);
+  }
+}
+
+async function uploadBookCover(file) {
+  const b = bkDraft();
+  if (!b) return;
+  try {
+    bkHint(`压缩 ${file.name}…`);
+    const { blob, ext, from, to } = await compress(file, 900, 0.85);
+    const qs = new URLSearchParams({ slug: b.slug || autoSlug(b.title) || 'book', ext });
+    const data = await api(`/api/bookcover?${qs}`, { method: 'POST', body: blob });
+    b.cover = data.url;
+    renderBookCover();
+    bkHint(`封面已存 ${data.url}（${kb(from)} → ${kb(to)}）`);
+  } catch (err) {
+    bkHint(`上传失败：${err.message}`);
+  }
+}
+
+/* ---- 保存 ---- */
+
+async function saveBooks(publish) {
+  if (bookState.busy) return;
+  readBookForm();
+
+  if (!bookState.books.some((b) => b.title.trim())) {
+    bkHint('至少要有一本书，书名不能为空');
+    return;
+  }
+
+  const payload = {
+    books: bookState.books.map((b) => {
+      const { _remoteCover, ...rest } = b;
+      return rest;
+    }),
+  };
+
+  bookState.busy = true;
+  setBookButtons(true);
+  bkHint('保存中…');
+
+  try {
+    const res = await postJSON('/api/books', payload);
+    // 服务端会改 slug（去重 / 兜底），保存后按返回值重建，免得前后端不一致
+    bookState.books = (res.books || []).map(normalizeBook);
+    bookState.sel = Math.min(bookState.sel, bookState.books.length - 1);
+    renderBookList();
+    renderBookForm();
+    bkHint(`已保存 ${res.file}`);
+
+    if (publish) {
+      bkHint('提交并推送…');
+      const out = await postJSON('/api/publish', { message: 'books: 更新书架' });
+      if (!out.ok) {
+        bkHint(`发布失败（${out.step}）：${out.output.split('\n').filter(Boolean).slice(-2).join(' ')}`);
+      } else if (out.step === 'noop') {
+        bkHint('已保存，没有需要提交的改动');
+      } else {
+        bkHint('已推送，EdgeOne 会自动重新构建');
+      }
+      await refreshGit();
+    }
+  } catch (err) {
+    bkHint(`保存失败：${err.message}`);
+  } finally {
+    bookState.busy = false;
+    setBookButtons(false);
+  }
+}
+
+
+
 /* ---------------- 事件绑定 ---------------- */
 
 function bind() {
@@ -1132,31 +1441,137 @@ function bind() {
     siteState.categories.push({ name: '', color: '#94a3b8' });
     renderSiteCats();
   });
-  $('btnAddBook').addEventListener('click', () => {
-    syncSite();
-    siteState.books.push({ title: '', author: '', progress: 0 });
-    renderSiteBooks();
-  });
   $('btnAddGame').addEventListener('click', () => {
     syncSite();
     siteState.games.push({ name: '', note: '' });
     renderSiteGames();
   });
   $('siteBody').addEventListener('click', (e) => {
-    const btn = e.target.closest('[data-del-cat],[data-del-book],[data-del-game]');
+    const btn = e.target.closest('[data-del-cat],[data-del-game]');
     if (!btn) return;
     syncSite();
     if (btn.dataset.delCat !== undefined) {
       siteState.categories.splice(Number(btn.dataset.delCat), 1);
       renderSiteCats();
-    } else if (btn.dataset.delBook !== undefined) {
-      siteState.books.splice(Number(btn.dataset.delBook), 1);
-      renderSiteBooks();
     } else {
       siteState.games.splice(Number(btn.dataset.delGame), 1);
       renderSiteGames();
     }
   });
+
+  /* 书架面板 */
+  $('btnBooks').addEventListener('click', openBooks);
+  $('btnBookClose').addEventListener('click', closeBooks);
+  $('bookOverlay').addEventListener('click', (e) => {
+    if (e.target === $('bookOverlay')) closeBooks();
+  });
+  $('btnBookSave').addEventListener('click', () => saveBooks(false));
+  $('btnBookPublish').addEventListener('click', () => saveBooks(true));
+  $('btnBookAdd').addEventListener('click', addBook);
+  $('btnBkSearch').addEventListener('click', runDoubanSearch);
+  $('bkQuery').addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      runDoubanSearch();
+    }
+  });
+  $('bkStatus').addEventListener('change', syncBookStatusUI);
+
+  $('bkResults').addEventListener('click', async (e) => {
+    const cand = e.target.closest('[data-douban-id]');
+    if (!cand) return;
+    bkHint('取详情…');
+    try {
+      const data = await api(`/api/douban?id=${encodeURIComponent(cand.dataset.doubanId)}`);
+      applyDouban(data.book);
+      bkHint('已填入，检查一下再保存');
+    } catch (err) {
+      bkHint(`取详情失败：${err.message}`);
+    }
+  });
+
+  $('bookList').addEventListener('click', (e) => {
+    const moveBtn = e.target.closest('[data-move]');
+    if (moveBtn) {
+      const from = Number(moveBtn.dataset.idx);
+      const to = from + Number(moveBtn.dataset.move);
+      if (to < 0 || to >= bookState.books.length) return;
+      readBookForm();
+      const [item] = bookState.books.splice(from, 1);
+      bookState.books.splice(to, 0, item);
+      bookState.sel = to;
+      renderBookList();
+      renderBookForm();
+      return;
+    }
+
+    const finishBtn = e.target.closest('[data-toggle-finish]');
+    if (finishBtn) {
+      const idx = Number(finishBtn.dataset.toggleFinish);
+      const b = bookState.books[idx];
+      if (!b) return;
+      readBookForm();
+      if (b.status === 'finished') {
+        b.status = 'reading';
+        if (b.progress >= 100) b.progress = 99;
+        b.finishedAt = '';
+      } else {
+        b.status = 'finished';
+        b.progress = 100;
+        b.finishedAt = b.finishedAt || new Date().toISOString().slice(0, 10);
+      }
+      bookState.sel = idx;
+      renderBookList();
+      renderBookForm();
+      bkHint(b.status === 'finished' ? '已挪到「读完了」，别忘了保存' : '已改回「在读」，别忘了保存');
+      return;
+    }
+
+    const row = e.target.closest('[data-book-row]');
+    if (row) selectBook(Number(row.dataset.bookRow));
+  });
+
+  $('btnBkUpload').addEventListener('click', () => $('bkFile').click());
+  $('bkFile').addEventListener('change', (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = '';
+    if (file) uploadBookCover(file);
+  });
+  $('btnBkFromDouban').addEventListener('click', async () => {
+    const b = bkDraft();
+    if (!b) return;
+    if (!b._remoteCover && b.douban) {
+      const id = (b.douban.match(/subject\/(\d+)/) || [])[1];
+      if (id) {
+        try {
+          const data = await api(`/api/douban?id=${id}`);
+          b._remoteCover = data.book?.cover || '';
+        } catch (err) {
+          bkHint(`取豆瓣封面失败：${err.message}`);
+          return;
+        }
+      }
+    }
+    downloadDoubanCover();
+  });
+  $('btnBkCoverClear').addEventListener('click', () => {
+    const b = bkDraft();
+    if (!b) return;
+    b.cover = '';
+    b._remoteCover = '';
+    renderBookCover();
+  });
+  $('btnBkDelete').addEventListener('click', () => {
+    const b = bkDraft();
+    if (!b) return;
+    if (!confirm(`删除《${b.title || '未命名'}》？只从 books.json 里移除，封面文件留在 public/images/books/。`)) return;
+    bookState.books.splice(bookState.sel, 1);
+    bookState.sel = bookState.books.length ? Math.min(bookState.sel, bookState.books.length - 1) : -1;
+    renderBookList();
+    renderBookForm();
+    bkHint('已从书架移除，记得保存');
+  });
+
 
   $('libSearch').addEventListener('input', renderLibrary);
 
@@ -1276,6 +1691,7 @@ function bind() {
     if (e.key === 'Escape') {
       closeLibrary();
       closeSite();
+      closeBooks();
       return;
     }
 

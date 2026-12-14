@@ -1,23 +1,4 @@
 {
-  "reading": {
-    "books": [
-      {
-        "title": "《挪威的森林》",
-        "author": "村上春树",
-        "progress": 62
-      },
-      {
-        "title": "《窄门》",
-        "author": "纪德",
-        "progress": 48
-      },
-      {
-        "title": "《长安的荔枝》",
-        "author": "马伯庸",
-        "progress": 100
-      }
-    ]
-  },
   "playing": {
     "games": [
       {
