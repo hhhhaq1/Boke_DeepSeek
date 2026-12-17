@@ -11,12 +11,15 @@
 import { SITE, EFFECTS, avatarText } from '../config';
 import { getDynamicStatus } from '../utils/status';
 
-const { avatar, location, locationDetail, identity, status, signature } = SITE.profile;
+const { avatar, location, locationDetail, identity, status, signature, heroPills } = SITE.profile;
 const initial = avatarText();
 
 // 服务端先按构建时间算一次，浏览器再用自己的本地时间纠正——静态站只能这样
 const builtStatus = status ? getDynamicStatus(new Date()) : '';
 const place = [location, locationDetail].filter(Boolean).join(' · ');
+// 配置了 heroPills 就按它渲染（静态文字）；否则退回「动态状态 / 所在地 / 身份」的老拼法
+const customPills = Array.isArray(heroPills) ? heroPills.filter(Boolean) : [];
+const useCustomPills = customPills.length > 0;
 ---
 
 <section class="hero" aria-labelledby="hero-name">
@@ -47,15 +50,30 @@ const place = [location, locationDetail].filter(Boolean).join(' · ');
 
     <div class="hero__pills">
       {
-        builtStatus && (
-          <span class="hero__pill hero__pill--status" data-dynamic-status>
-            <span class="hero__dot" aria-hidden="true" />
-            <span data-dynamic-status-text>{builtStatus}</span>
-          </span>
+        useCustomPills ? (
+          customPills.map((label, i) =>
+            i === 0 ? (
+              <span class="hero__pill hero__pill--status">
+                <span class="hero__dot" aria-hidden="true" />
+                <span>{label}</span>
+              </span>
+            ) : (
+              <span class="hero__pill">{label}</span>
+            ),
+          )
+        ) : (
+          <>
+            {builtStatus && (
+              <span class="hero__pill hero__pill--status" data-dynamic-status>
+                <span class="hero__dot" aria-hidden="true" />
+                <span data-dynamic-status-text>{builtStatus}</span>
+              </span>
+            )}
+            {place && <span class="hero__pill">{place}</span>}
+            {identity && <span class="hero__pill">{identity}</span>}
+          </>
         )
       }
-      {place && <span class="hero__pill">{place}</span>}
-      {identity && <span class="hero__pill">{identity}</span>}
     </div>
   </div>
 </section>
