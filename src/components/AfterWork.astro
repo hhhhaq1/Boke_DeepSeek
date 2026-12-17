@@ -110,24 +110,14 @@ const hasAny = books.length > 0 || games.length > 0 || artists.length > 0 || !!l
       grid-template-columns: repeat(3, minmax(0, 1fr));
     }
   }
-  /* 三张卡各用一种「材质」，免得三个格子长得一模一样：
-     在读=实心纸卡、在玩=虚线（没写完的清单）、在听=淡色背景（声音的房间） */
+  /* 三张卡统一成和文章卡一样的材质：实心纸卡（paper/mist），
+     毛玻璃（glass）/ 半透明暗卡（neon）由下面的主题覆盖，三格颜色保持一致 */
   .after-card {
+    border: 1px solid var(--border);
     border-radius: var(--radius);
+    background: var(--bg-elev);
     padding: 1rem 1.05rem 0.95rem;
     min-width: 0;
-  }
-  .after-card--read {
-    border: 1px solid var(--border);
-    background: var(--bg-elev);
-  }
-  .after-card--play {
-    border: 1px dashed var(--border-strong);
-    background: transparent;
-  }
-  .after-card--listen {
-    border: 1px solid transparent;
-    background: var(--bg-soft);
   }
   .after-card__title {
     display: flex;
@@ -148,6 +138,20 @@ const hasAny = books.length > 0 || games.length > 0 || artists.length > 0 || !!l
     font-size: 0.8125rem;
     color: var(--text-soft);
     line-height: 1.6;
+  }
+
+  /* 日间玻璃：三张卡一起做成毛玻璃，和文章卡同款，别一张实白一张透底 */
+  :global(:root[data-theme='glass']) .after-card {
+    background: rgba(255, 255, 255, 0.62);
+    backdrop-filter: blur(14px) saturate(160%);
+    -webkit-backdrop-filter: blur(14px) saturate(160%);
+    border-color: rgba(255, 255, 255, 0.66);
+  }
+  /* 霓虹暗夜：半透明暗卡 + 毛玻璃，让背后的极光透出来 */
+  :global(:root[data-theme='neon']) .after-card {
+    background: color-mix(in srgb, var(--bg-elev) 72%, transparent);
+    backdrop-filter: blur(12px) saturate(140%);
+    -webkit-backdrop-filter: blur(12px) saturate(140%);
   }
 
   /* 在读：书名 + 进度条（整行可点，跳到 /books/<slug>/） */
@@ -203,7 +207,7 @@ const hasAny = books.length > 0 || games.length > 0 || artists.length > 0 || !!l
     height: 4px;
     margin-top: 0.35rem;
     border-radius: 999px;
-    background: var(--bg-soft);
+    background: color-mix(in srgb, var(--text) 10%, transparent);
     overflow: hidden;
   }
   .after-bar i {
@@ -246,8 +250,8 @@ const hasAny = books.length > 0 || games.length > 0 || artists.length > 0 || !!l
     font-size: 0.8125rem;
     padding: 0.2rem 0.6rem;
     border-radius: 999px;
-    background: var(--bg-soft);
-    border: 1px solid var(--border);
+    background: color-mix(in srgb, var(--text) 6%, transparent);
+    border: 1px solid color-mix(in srgb, var(--text) 12%, transparent);
     color: var(--text-soft);
   }
 </style>
