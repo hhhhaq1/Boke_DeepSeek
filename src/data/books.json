@@ -9,7 +9,7 @@
       "publisher": "上海译文出版社",
       "year": "2001",
       "pages": 350,
-      "cover": "/images/books/norwegian-wood.webp",
+      "cover": "/images/books/norwegian-wood.jpg",
       "douban": "https://book.douban.com/subject/1046265/",
       "status": "reading",
       "progress": 62,
@@ -39,28 +39,6 @@
       "quotes": [],
       "rating": 0,
       "finishedAt": ""
-    },
-    {
-      "slug": "changan-lychee",
-      "title": "长安的荔枝",
-      "author": "马伯庸",
-      "nationality": "中国",
-      "translator": "",
-      "publisher": "湖南文艺出版社",
-      "year": "2022",
-      "pages": 224,
-      "cover": "/images/books/changan-lychee.webp",
-      "douban": "https://book.douban.com/subject/36104107/",
-      "status": "finished",
-      "progress": 100,
-      "note": "一个小吏把「不可能」拆成了十一件小事。",
-      "intro": "大唐天宝十四年，长安城的小吏李善德突然接到一个任务：要在贵妃诞日之前，从岭南运来新鲜荔枝。荔枝「一日色变，两日香变，三日味变」，而岭南距长安五千余里，山水迢迢，这是个不可能完成的任务，可为了家人，李善德决心放手一搏：「就算失败，我也想知道，自己倒在距离终点多远的地方。」",
-      "review": "十一万字，一口气读完。马伯庸把一件荒唐差事写成了一整套项目流程：算路、算冰、算马、算人心，每一步都在跟 deadline 讨价还价。\n\n最扎心的是后半本——荔枝送到了，功劳却要给上面。李善德最后守住的只有自己那点分寸。所谓「小人物」，不过是还没有学会把人当成筹码的那个人。",
-      "quotes": [
-        "就算失败，我也想知道，自己倒在距离终点多远的地方。"
-      ],
-      "rating": 5,
-      "finishedAt": "2026-11-28"
     }
   ]
 }
